@@ -222,6 +222,12 @@ export function LayeredCausalGraph({
                 labels={authored.labels}
                 focused={focused}
                 selection={selection}
+                change={
+                  link.selection.kind === "edge"
+                    ? difference.edgeChanges.get(link.selection.id)
+                    : undefined
+                }
+                zoom={zoom}
               />
             ))}
             {arrows.map((arrow) => {
@@ -335,7 +341,14 @@ export function LayeredCausalGraph({
                       <StateColumn view={view} state={state} />
                     </ConstructCard>
                   )}
-                  {spec && boxes && <IndicatorNodes boxes={boxes} spec={spec} dimmed={dimmed} />}
+                  {spec && boxes && (
+                    <IndicatorNodes
+                      boxes={boxes}
+                      spec={spec}
+                      focused={focused}
+                      onFocus={setHovered}
+                    />
+                  )}
                   {constructChange !== undefined && (
                     <rect
                       x={-3}

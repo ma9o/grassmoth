@@ -242,7 +242,7 @@ function ModelRevision({
                 {dataReport && !dataDiff && (
                   <p
                     role={dataComparison.error ? "alert" : "status"}
-                    className="absolute top-3 left-3 z-20 rounded border bg-card px-3 py-2 text-xs"
+                    className="absolute bottom-2 left-3 z-20 rounded border bg-card/95 px-3 py-1.5 text-xs shadow-xs"
                   >
                     {dataComparison.error?.message ?? "Reading compared histories…"}
                   </p>
@@ -250,7 +250,7 @@ function ModelRevision({
                 {activeComparison && !modelComparison && (
                   <p
                     role={comparisonFailure ? "alert" : "status"}
-                    className="absolute top-3 left-3 z-20 rounded border bg-card px-3 py-2 text-xs"
+                    className="absolute bottom-2 left-3 z-20 rounded border bg-card/95 px-3 py-1.5 text-xs shadow-xs"
                   >
                     {comparisonFailure?.message ??
                       (compared.isLoading || compared.data

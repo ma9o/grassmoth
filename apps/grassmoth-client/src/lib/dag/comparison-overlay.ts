@@ -170,14 +170,59 @@ function placeConstructChanges(
   };
 }
 
-/** A right-angled route from one card's east side to another's west side, and its midpoint. */
-function routeBetween(source: DagLayoutNode, target: DagLayoutNode) {
+/** Route an added edge around stacked cards rather than cutting through them. */
+function routeBetween(
+  source: DagLayoutNode,
+  target: DagLayoutNode,
+  positions: ReadonlyMap<string, DagLayoutNode>,
+  lane: number,
+) {
+  if (target.x >= source.x + source.width) {
+    const start = { x: source.x + source.width, y: source.y + source.height / 2 };
+    const end = { x: target.x, y: target.y + target.height / 2 };
+    const middle = (start.x + end.x) / 2;
+    return {
+      points: [start, { x: middle, y: start.y }, { x: middle, y: end.y }, end],
+      anchor: { x: middle, y: (start.y + end.y) / 2 },
+    };
+  }
+  if (source.x >= target.x + target.width) {
+    const start = { x: source.x, y: source.y + source.height / 2 };
+    const end = { x: target.x + target.width, y: target.y + target.height / 2 };
+    const middle = (start.x + end.x) / 2;
+    return {
+      points: [start, { x: middle, y: start.y }, { x: middle, y: end.y }, end],
+      anchor: { x: middle, y: (start.y + end.y) / 2 },
+    };
+  }
+  const topY = Math.min(source.y + source.height, target.y + target.height);
+  const bottomY = Math.max(source.y, target.y);
+  const blocked = [...positions.values()].some(
+    (node) =>
+      node.id !== source.id &&
+      node.id !== target.id &&
+      node.x < Math.max(source.x + source.width, target.x + target.width) &&
+      node.x + node.width > Math.min(source.x, target.x) &&
+      node.y < bottomY &&
+      node.y + node.height > topY,
+  );
+  if (!blocked && bottomY >= topY) {
+    const cx =
+      (Math.max(source.x, target.x) + Math.min(source.x + source.width, target.x + target.width)) /
+      2;
+    const start = { x: cx, y: source.y < target.y ? source.y + source.height : source.y };
+    const end = { x: cx, y: source.y < target.y ? target.y : target.y + target.height };
+    return {
+      points: [start, end],
+      anchor: { x: cx, y: (start.y + end.y) / 2 },
+    };
+  }
   const start = { x: source.x + source.width, y: source.y + source.height / 2 };
-  const end = { x: target.x, y: target.y + target.height / 2 };
-  const middle = (start.x + end.x) / 2;
+  const end = { x: target.x + target.width, y: target.y + target.height / 2 };
+  const gutter = Math.max(start.x, end.x) + 28 + lane * 18;
   return {
-    points: [start, { x: middle, y: start.y }, { x: middle, y: end.y }, end],
-    anchor: { x: middle, y: (start.y + end.y) / 2 },
+    points: [start, { x: gutter, y: start.y }, { x: gutter, y: end.y }, end],
+    anchor: { x: gutter, y: (start.y + end.y) / 2 },
   };
 }
 
@@ -190,6 +235,7 @@ function placeEdgeChange(
   { id, change, definition }: ChangedEdge,
   drawn: ReadonlyMap<EdgeId, DrawnEdge>,
   positions: ReadonlyMap<string, DagLayoutNode>,
+  lane: number,
 ) {
   const arrow = drawn.get(id);
   const moved =
@@ -198,7 +244,7 @@ function placeEdgeChange(
   const source = positions.get(definition.cause.id);
   const target = positions.get(definition.effect.id);
   if (change !== "removed" && (!arrow || moved) && source && target) {
-    const { points, anchor } = routeBetween(source, target);
+    const { points, anchor } = routeBetween(source, target, positions, lane);
     const shown: Change = moved ? "removed" : change;
     return { shown, added: { id, points }, anchor };
   }
@@ -216,15 +262,18 @@ function placeEdgeChanges(
   const after = new Map(
     modelEdges(comparison?.afterDynamicalModelSpec).map((item) => [item.id, item]),
   );
+  let gutterLane = 0;
   const placed = presentEntries(comparison?.changes.edges ?? {}).map(([id, patch]) => {
     const change = changeOf(patch, before.has(id));
     const definition = (change === "removed" ? before : after).get(id);
     if (!definition) throw new Error(`Compared edge ${id} is missing from its model`);
+    const result = placeEdgeChange({ id, change, definition }, drawn, positions, gutterLane);
+    if (result.added?.points.length === 4) gutterLane += 1;
     return {
       id,
       change,
       definition,
-      ...placeEdgeChange({ id, change, definition }, drawn, positions),
+      ...result,
     };
   });
   return {
@@ -258,8 +307,12 @@ export function placeComparisonOverlay(
     drawnEdges(layout.edges, topology),
     constructs.positions,
   );
+  const edgeRight = Math.max(
+    0,
+    ...edges.addedEdges.flatMap((edge) => edge.points.map((point) => point.x)),
+  );
   return {
-    width: constructs.width,
+    width: Math.max(constructs.width, edgeRight),
     height: constructs.height,
     addedNodes: constructs.addedNodes,
     addedEdges: edges.addedEdges,

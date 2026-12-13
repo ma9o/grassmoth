@@ -1,6 +1,6 @@
 import { ResponseChart } from "@/components/charts/spec-chart";
 import { FUNCTION_CHART_HEIGHT } from "@/lib/dag/indicator-layout";
-import { DAG_COLORS } from "@/lib/dag/palette";
+import { COMPARISON_COLORS, DAG_COLORS } from "@/lib/dag/palette";
 import type { FocusedParts, GraphFocus } from "@/lib/dag/selection";
 import type { FunctionBox, SpecLink } from "@/lib/dag/spec-layout";
 import type { EntitySelection } from "@/lib/model-asset/selection";
@@ -8,6 +8,14 @@ import { glyphKey } from "@/lib/model-asset/spec-plots";
 import { DagEdge } from "../core/dag-edge";
 import { WarningMark } from "./layered-graph-marks";
 import { glyphControls, type SpecView } from "./layered-spec-glyphs";
+
+function functionNodeLit(box: FunctionBox, focused: FocusedParts): boolean {
+  if (box.mechanism) return focused.mechanisms.has(box.mechanism);
+  if (box.glyph.selection.kind === "indicator") {
+    return focused.indicators.has(box.glyph.selection.id);
+  }
+  return focused.constructs.has(box.glyph.construct);
+}
 
 export function FunctionNode({
   box,
@@ -26,9 +34,7 @@ export function FunctionNode({
   const controls = glyphControls(spec, glyph);
   const selected = controls["aria-pressed"];
   const several = glyph.slices.length > 1;
-  const dimmed =
-    focused &&
-    !(mechanism ? focused.mechanisms.has(mechanism) : focused.constructs.has(glyph.construct));
+  const dimmed = focused !== null && !functionNodeLit(box, focused);
   const focus: GraphFocus = mechanism ? { kind: "mechanism", id: mechanism } : glyph.selection;
   const hover = (active: boolean) => onFocus(active ? focus : null);
   return (
@@ -97,31 +103,57 @@ export function FunctionNode({
   );
 }
 
+function linkLit(link: SpecLink, focused: FocusedParts): boolean {
+  if (link.mechanism) return focused.mechanisms.has(link.mechanism);
+  if (link.selection.kind === "edge") return focused.edges.has(link.selection.id);
+  if (link.selection.kind === "indicator") return focused.indicators.has(link.selection.id);
+  return link.carry && focused.constructs.has(link.selection.id);
+}
+
+function linkStyle(
+  active: boolean,
+  change: keyof typeof COMPARISON_COLORS | undefined,
+  dimmed: boolean,
+  zoom: number,
+) {
+  if (active) return { color: "var(--primary)", width: 1.5, opacity: 0.95 };
+  if (change === undefined) {
+    return { color: DAG_COLORS.slate, width: 1.5, opacity: dimmed ? 0.22 : 0.95 };
+  }
+  return { color: COMPARISON_COLORS[change], width: Math.max(1.5, 3 / zoom), opacity: 1 };
+}
+
 export function SpecConnection({
   link,
   labels,
   focused,
   selection,
+  change,
+  zoom = 1,
 }: {
   readonly link: SpecLink;
   readonly labels: ReadonlyMap<string, string>;
   readonly focused: FocusedParts | null;
   readonly selection: EntitySelection | null;
+  readonly change?: keyof typeof COMPARISON_COLORS | undefined;
+  readonly zoom?: number;
 }) {
   const key = glyphKey(link.selection);
-  const active = selection !== null && glyphKey(selection) === key;
-  const lit =
-    active ||
-    (focused !== null &&
-      (link.mechanism
-        ? focused.mechanisms.has(link.mechanism)
-        : link.selection.kind === "edge" && focused.edges.has(link.selection.id)));
+  const active =
+    selection !== null &&
+    (glyphKey(selection) === key ||
+      (link.mechanism !== null &&
+        selection.kind !== "indicator" &&
+        selection.glyph === link.mechanism));
+  const lit = active || (focused !== null && linkLit(link, focused));
+  const style = linkStyle(active, change, focused !== null && !lit, zoom);
   const label = `${labels.get(link.source)} → ${labels.get(link.target)}${link.carry ? " (next time slice)" : ""}`;
   return (
     <g
       data-source={link.source}
       data-target={link.target}
       data-edge-id={link.selection.kind === "edge" ? link.selection.id : undefined}
+      data-change={change}
       data-carry-id={link.carry ? link.source : undefined}
       aria-label={label}
       role="img"
@@ -129,11 +161,11 @@ export function SpecConnection({
       <title>{label}</title>
       <DagEdge
         points={link.points}
-        color={active ? "var(--primary)" : DAG_COLORS.slate}
+        color={style.color}
         dashed={link.carry}
-        width={1.5}
+        width={style.width}
         highlighted={active}
-        opacity={focused && !lit ? 0.22 : 0.95}
+        opacity={style.opacity}
       />
     </g>
   );

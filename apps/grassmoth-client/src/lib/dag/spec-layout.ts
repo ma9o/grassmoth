@@ -1,7 +1,7 @@
 import type { CausalEdgeSpec, ConstructId, ConstructSpec, MechanismId } from "@grassmoth/api-types";
 import { type EntitySelection, humanize } from "@/lib/model-asset/selection";
 import { glyphKey, type SpecGlyph, type SpecPlots } from "@/lib/model-asset/spec-plots";
-import type { DagLayoutNode, Point } from "@/lib/utils/dag-graph-layout";
+import type { DagLayoutEdge, DagLayoutNode, Point } from "@/lib/utils/dag-graph-layout";
 import type { LayeredGraphBundle } from "./build-layered-causal-graph";
 import { functionHeight, type IndicatorBox, indicatorStack, wrapLabel } from "./indicator-layout";
 
@@ -157,8 +157,8 @@ function functionLinks(box: FunctionBox, target: Target, context: RouteContext):
   const { state } = target;
   const group = box.glyph.selection;
   const inputs = new Set(box.glyph.slices.flatMap((s) => (s.input === null ? [] : [s.input])));
-  // The owning state's carry travels through its dynamics even for a constant drift.
-  if (group.kind === "construct" || target.branch) inputs.add(box.glyph.construct);
+  // Every measurement function branches from its construct, even when constant.
+  if (target.branch) inputs.add(box.glyph.construct);
   return [...inputs].flatMap((id, i) => {
     const source = context.variables.get(id);
     if (!source) return [];
@@ -239,6 +239,27 @@ function unconnectedCarries(
       !links.some((link) => link.carry && link.source === construct.id)
       ? [carryLoop(construct, placed.node)]
       : [];
+  });
+}
+
+function comparisonEdges(bundle: LayeredGraphBundle, links: readonly SpecLink[]): DagLayoutEdge[] {
+  return [...bundle.arrowMeta.entries()].flatMap(([id, meta]) => {
+    const mechanism = meta.row?.mechanism.id ?? null;
+    const match =
+      links.find(
+        (link) =>
+          link.selection.kind === "edge" &&
+          link.selection.id === meta.edge.id &&
+          link.mechanism === mechanism &&
+          link.source === meta.cause.id,
+      ) ??
+      links.find(
+        (link) =>
+          link.selection.kind === "edge" &&
+          link.selection.id === meta.edge.id &&
+          link.mechanism === mechanism,
+      );
+    return match ? [{ id, source: match.source, target: match.target, points: match.points }] : [];
   });
 }
 
@@ -348,6 +369,7 @@ export function specLayout(
         .map((box) => [box.distribution.selection.id, box.distribution.label] as const),
     ]),
     links,
+    comparisonEdges: comparisonEdges(bundle, links),
     width: Math.max(0, x - 48),
     height: bottom,
     edges: [],

@@ -5,24 +5,35 @@ import {
   type IndicatorBox,
 } from "@/lib/dag/indicator-layout";
 import { DAG_COLORS } from "@/lib/dag/palette";
+import type { FocusedParts, GraphFocus } from "@/lib/dag/selection";
 import { glyphControls, type SpecView } from "./layered-spec-glyphs";
 
 function IndicatorNode({
   box,
   spec,
-  dimmed,
+  focused,
+  onFocus,
 }: {
   readonly box: IndicatorBox;
   readonly spec: SpecView;
-  readonly dimmed: boolean;
+  readonly focused: FocusedParts | null;
+  readonly onFocus: (focus: GraphFocus | null) => void;
 }) {
   const glyph = box.distribution;
   const controls = glyphControls(spec, glyph);
   const selected = controls["aria-pressed"];
+  const dimmed =
+    focused !== null &&
+    !(glyph.selection.kind === "indicator" && focused.indicators.has(glyph.selection.id));
+  const hover = (active: boolean) => onFocus(active ? glyph.selection : null);
   const lines = [...box.name, ...box.caption];
   return (
     <g
       {...controls}
+      onPointerEnter={() => hover(true)}
+      onPointerLeave={() => hover(false)}
+      onFocus={() => hover(true)}
+      onBlur={() => hover(false)}
       opacity={dimmed && !selected ? 0.25 : 1}
       data-node-id={glyph.selection.id}
       transform={`translate(${box.x},${box.y})`}
@@ -73,16 +84,24 @@ function IndicatorNode({
 export function IndicatorNodes({
   boxes,
   spec,
-  dimmed,
+  focused,
+  onFocus,
 }: {
   readonly boxes: readonly IndicatorBox[];
   readonly spec: SpecView;
-  readonly dimmed: boolean;
+  readonly focused: FocusedParts | null;
+  readonly onFocus: (focus: GraphFocus | null) => void;
 }) {
   return (
     <>
       {boxes.map((box) => (
-        <IndicatorNode key={box.distribution.selection.id} box={box} spec={spec} dimmed={dimmed} />
+        <IndicatorNode
+          key={box.distribution.selection.id}
+          box={box}
+          spec={spec}
+          focused={focused}
+          onFocus={onFocus}
+        />
       ))}
     </>
   );

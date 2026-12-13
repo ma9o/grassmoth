@@ -1,4 +1,6 @@
 import type { ConstructId, EdgeId, IndicatorId, MechanismId } from "@grassmoth/api-types";
+import { expressionStates } from "@/lib/model-asset/flow-plots";
+import { observationArguments } from "@/lib/model-asset/observation-law";
 import type { EntitySelection } from "@/lib/model-asset/selection";
 import type {
   LayeredGraphArrowMeta,
@@ -13,6 +15,7 @@ export interface FocusedParts {
   readonly constructs: ReadonlySet<ConstructId>;
   readonly mechanisms: ReadonlySet<MechanismId>;
   readonly edges: ReadonlySet<EdgeId>;
+  readonly indicators: ReadonlySet<IndicatorId>;
 }
 
 /** Touched parts in the order a focus reaches them; duplicates collapse when they are joined. */
@@ -20,6 +23,7 @@ interface TouchedParts {
   readonly constructs: readonly ConstructId[];
   readonly mechanisms: readonly MechanismId[];
   readonly edges: readonly EdgeId[];
+  readonly indicators: readonly IndicatorId[];
 }
 
 function joinParts(...touched: readonly TouchedParts[]): FocusedParts {
@@ -27,6 +31,7 @@ function joinParts(...touched: readonly TouchedParts[]): FocusedParts {
     constructs: new Set(touched.flatMap((parts) => parts.constructs)),
     mechanisms: new Set(touched.flatMap((parts) => parts.mechanisms)),
     edges: new Set(touched.flatMap((parts) => parts.edges)),
+    indicators: new Set(touched.flatMap((parts) => parts.indicators)),
   };
 }
 
@@ -40,6 +45,7 @@ function arrowParts(
     constructs: arrows.flatMap((arrow) => [arrow.cause.id, arrow.effect.id]),
     mechanisms: arrows.flatMap((arrow) => (arrow.row ? [arrow.row.mechanism.id] : [])),
     edges: arrows.map((arrow) => arrow.edge.id),
+    indicators: [],
   };
 }
 
@@ -49,8 +55,14 @@ function cardMechanisms(meta: LayeredGraphNodeMeta | undefined): MechanismId[] {
 }
 
 function constructParts(id: ConstructId, topology: LayeredGraphBundle): FocusedParts {
+  const meta = topology.nodeMeta.get(id);
   return joinParts(
-    { constructs: [id], mechanisms: cardMechanisms(topology.nodeMeta.get(id)), edges: [] },
+    {
+      constructs: [id],
+      mechanisms: cardMechanisms(meta),
+      edges: [],
+      indicators: meta ? meta.construct.indicators.map((item) => item.observation.id) : [],
+    },
     arrowParts(topology, (arrow) => arrow.cause.id === id || arrow.effect.id === id),
   );
 }
@@ -65,6 +77,7 @@ function edgeParts(id: EdgeId, topology: LayeredGraphBundle): FocusedParts {
       constructs: owned.map(({ effect }) => effect),
       mechanisms: owned.map(({ row }) => row.mechanism.id),
       edges: [],
+      indicators: [],
     },
   );
 }
@@ -72,7 +85,12 @@ function edgeParts(id: EdgeId, topology: LayeredGraphBundle): FocusedParts {
 function mechanismParts(id: MechanismId, topology: LayeredGraphBundle): FocusedParts {
   const entry = topology.rows.get(id);
   return joinParts(
-    { constructs: entry ? [entry.effect] : [], mechanisms: [id], edges: [] },
+    {
+      constructs: entry ? [entry.effect, ...entry.row.reads] : [],
+      mechanisms: [id],
+      edges: [],
+      indicators: [],
+    },
     arrowParts(topology, (arrow) => arrow.row?.mechanism.id === id),
   );
 }
@@ -81,10 +99,20 @@ function indicatorParts(id: IndicatorId, topology: LayeredGraphBundle): FocusedP
   const owners = [...topology.nodeMeta.values()].filter((meta) =>
     meta.construct.indicators.some((indicator) => indicator.observation.id === id),
   );
+  const read = owners.flatMap((meta) =>
+    meta.construct.indicators
+      .filter((indicator) => indicator.observation.id === id)
+      .flatMap((indicator) =>
+        indicator.likelihood
+          ? expressionStates(observationArguments(indicator.likelihood.law).map(([, expr]) => expr))
+          : [],
+      ),
+  );
   return joinParts({
-    constructs: owners.map((meta) => meta.construct.id),
-    mechanisms: owners.flatMap((meta) => cardMechanisms(meta)),
+    constructs: [...owners.map((meta) => meta.construct.id), ...read],
+    mechanisms: [],
     edges: [],
+    indicators: [id],
   });
 }
 

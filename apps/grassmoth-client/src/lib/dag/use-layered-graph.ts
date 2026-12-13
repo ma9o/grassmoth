@@ -158,13 +158,12 @@ export function useLayeredGraph(
     () =>
       placeComparisonOverlay(isLayouting ? null : comparison, topology, {
         nodes,
-        edges: arrows,
+        edges: authored ? authored.comparisonEdges : arrows,
         width,
         height,
       }),
-    [comparison, topology, nodes, arrows, width, height, isLayouting],
+    [comparison, topology, nodes, authored, arrows, width, height, isLayouting],
   );
-  // Authored functions open at reading size. Fit remains available when the graph needs scrolling.
   const fitZoom =
     pane.width === 0 || isLayouting
       ? 1
@@ -176,7 +175,7 @@ export function useLayeredGraph(
             (pane.height - FRAME_INSET) / (difference.height + 2 * CANVAS_PADDING),
           ),
         );
-  const zoom = manualZoom === "fit" ? fitZoom : (manualZoom ?? (plots ? 1 : fitZoom));
+  const zoom = manualZoom === "fit" ? fitZoom : (manualZoom ?? fitZoom);
   const setZoom = (value: number) => setManualZoom(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, value)));
   const fitToPane = () => setManualZoom("fit");
 

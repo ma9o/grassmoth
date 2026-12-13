@@ -60,11 +60,11 @@ export function ComparisonPreview({
         type="button"
         size="sm"
         variant={comparison.pinned ? "secondary" : "ghost"}
-        aria-label="Keep comparison"
+        aria-label={comparison.pinned ? "Unpin comparison" : "Keep comparison"}
         aria-pressed={comparison.pinned}
         onClick={onToggle}
       >
-        Keep
+        {comparison.pinned ? "Pinned" : "Keep"}
       </Button>
       <Button
         type="button"
