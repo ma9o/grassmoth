@@ -4028,8 +4028,9 @@ export interface components {
             readonly call_id: components["schemas"]["CallId-Output"];
             readonly action: components["schemas"]["ActionId"];
             /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
+             * Status
+             * @default failed
+             * @constant
              */
             readonly status: "failed";
             readonly commit_id: components["schemas"]["GitOid-Output"] | null;
@@ -7066,8 +7067,9 @@ export interface components {
             readonly call_id: components["schemas"]["CallId-Output"];
             readonly action: components["schemas"]["ActionId"];
             /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
+             * Status
+             * @default running
+             * @constant
              */
             readonly status: "running";
             /**

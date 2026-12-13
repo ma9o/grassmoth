@@ -30,6 +30,18 @@ for (const methods of Object.values(schema.paths) as Record<string, JsonSchema>[
 }
 const definitions: Record<string, JsonSchema> = schema.components.schemas;
 const refTail = (ref: string) => ref.slice(ref.lastIndexOf("/") + 1);
+// OpenAPI discriminators expect every union branch to be an object or allOf schema; drop the
+// discriminator hint on unions with nested oneOf branches (e.g. ActionPoll -> ActionSuccess)
+// because every concrete branch already declares its own literal status field.
+for (const entry of Object.values(definitions)) {
+  if (!entry?.discriminator || !Array.isArray(entry.oneOf)) continue;
+  const hasNestedUnion = entry.oneOf.some((branch: JsonSchema) => {
+    const ref = typeof branch?.$ref === "string" ? branch.$ref : "";
+    const target = ref.startsWith("#/components/schemas/") ? definitions[refTail(ref)] : branch;
+    return target && target.type !== "object" && !Array.isArray(target.allOf);
+  });
+  if (hasNestedUnion) delete entry.discriminator;
+}
 const templates = new Map<string, string>(
   Object.entries(schema["x-typescript-generics"]).map(([name, ref]) => [
     refTail((ref as { $ref: string }).$ref),
