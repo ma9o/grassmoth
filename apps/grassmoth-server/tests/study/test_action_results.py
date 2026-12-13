@@ -214,7 +214,7 @@ def test_model_comparisons_resolve_published_artifact_trees_as_specs(monkeypatch
     from grassmoth.artifacts.identity import GitOid
     from grassmoth_server.actions.contracts.inputs import EditModelInput
     from grassmoth_server.actions.contracts.requests import EditModelRequest
-    from grassmoth_server.actions.model_diff import model_diff
+    from grassmoth_server.actions.model_diff import read_model_diff as model_diff
     from grassmoth_server.study.records import action_attempt
     from grassmoth_server_test_support.action import edit_and_check, model_root
     from grassmoth_test_support.helpers import make_model

@@ -25,7 +25,7 @@ from grassmoth.models.ssm.dynamics.intervention import (
     Intervention,
     VariableOverride,
 )
-from grassmoth.models.ssm.dynamics.simulator import simulate
+from grassmoth.models.ssm.dynamics.simulator import simulate_intervention as simulate
 from grassmoth.models.ssm.dynamics.vector_field import VectorField, VectorFieldArgs
 from grassmoth_test_support.dynamics import (
     DenseLinear,

@@ -13,7 +13,12 @@ from grassmoth.models.ssm.dynamics.intervention import (
     LinearRampValueFn,
     VariableOverride,
 )
-from grassmoth.models.ssm.dynamics.simulator import SimulationConfig, simulate
+from grassmoth.models.ssm.dynamics.simulator import (
+    SimulationConfig,
+)
+from grassmoth.models.ssm.dynamics.simulator import (
+    simulate_intervention as simulate,
+)
 from grassmoth.models.ssm.dynamics.vector_field import VectorField, VectorFieldArgs
 from grassmoth_test_support.dynamics import DenseLinear, reference_vector_field
 from grassmoth_test_support.steady_state_reference import compute_steady_state

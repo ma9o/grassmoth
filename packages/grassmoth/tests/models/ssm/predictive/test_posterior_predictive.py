@@ -234,7 +234,7 @@ class TestForwardSimulation:
                     (
                         n_draws,
                         times.shape[0],
-                        numeric.n_observations(compile_model_fixture(dynamical_model_spec)),
+                        len(compile_model_fixture(dynamical_model_spec).observations),
                     )
                 ),
             )

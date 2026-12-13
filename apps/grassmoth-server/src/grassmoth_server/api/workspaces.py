@@ -15,4 +15,4 @@ def list_workspaces(response: Response) -> tuple[str, ...]:
     X-Actions-Enabled reports whether the facade accepts new calls.
     """
     response.headers["X-Actions-Enabled"] = "true" if actions_enabled() else "false"
-    return workspaces.list_workspaces()
+    return workspaces.discover_workspaces()

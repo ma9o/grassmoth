@@ -17,7 +17,7 @@ from grassmoth.models.structure import (
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from grassmoth.artifacts.identity import ConstructId, IndicatorId
+    from grassmoth.artifacts.identity import IndicatorId
     from grassmoth.artifacts.model.dynamical_model_spec import DynamicalModelSpec
     from grassmoth.artifacts.model.indicator import IndicatorSpec
     from grassmoth.artifacts.model.likelihood import LikelihoodSpec
@@ -31,22 +31,18 @@ def get_construct_dt_days(
     return get_model_clock(dynamical_model_spec).days
 
 
-def state_ids(selection: StructuralSelection) -> tuple[ConstructId, ...]:
-    """Return retained construct IDs in the selection's execution-state order."""
-    return selected_state_ids(selection)
-
-
-def state_names(selection: StructuralSelection) -> tuple[str, ...]:
+def selected_state_names(selection: StructuralSelection) -> tuple[str, ...]:
     """Return state display labels in the same order as the compiled state axis."""
     dynamical_model_spec = selection.dynamical_model_spec
     return tuple(
-        dynamical_model_spec.get_construct(identity).name for identity in state_ids(selection)
+        dynamical_model_spec.get_construct(identity).name
+        for identity in selected_state_ids(selection)
     )
 
 
-def n_states(selection: StructuralSelection) -> int:
+def selected_state_count(selection: StructuralSelection) -> int:
     """Count the construct coordinates retained on the compiled state axis."""
-    return len(state_ids(selection))
+    return len(selected_state_ids(selection))
 
 
 def time_invariant_mask(selection: StructuralSelection) -> np.ndarray:
@@ -55,31 +51,29 @@ def time_invariant_mask(selection: StructuralSelection) -> np.ndarray:
     return np.asarray(
         [
             dynamical_model_spec.get_construct(identity).temporal_status == "time_invariant"
-            for identity in state_ids(selection)
+            for identity in selected_state_ids(selection)
         ],
         dtype=bool,
     )
 
 
-def input_mask(selection: StructuralSelection) -> np.ndarray:
+def selected_input_mask(selection: StructuralSelection) -> np.ndarray:
     """Coordinates read from the panel instead of generated under a state law."""
     dynamical_model_spec = selection.dynamical_model_spec
     return np.asarray(
         [
             dynamical_model_spec.get_construct(identity).role == "exogenous"
-            for identity in state_ids(selection)
+            for identity in selected_state_ids(selection)
         ],
         dtype=bool,
     )
 
 
-def diffusion_families(selection: StructuralSelection) -> tuple[DistributionFamily, ...]:
+def selected_diffusion_families(selection: StructuralSelection) -> tuple[DistributionFamily, ...]:
     """Resolve innovation families, requiring diffusion scales for dynamic endogenous states."""
-    from grassmoth.artifacts.probability.families import DistributionFamily
-
     dynamical_model_spec = selection.dynamical_model_spec
     result = []
-    for identity in state_ids(selection):
+    for identity in selected_state_ids(selection):
         construct = dynamical_model_spec.get_construct(identity)
         if construct.role == "exogenous" or construct.temporal_status == "time_invariant":
             result.append(DistributionFamily.GAUSSIAN)
@@ -101,12 +95,12 @@ def observed_indicators(selection: StructuralSelection) -> tuple[IndicatorSpec, 
     )
 
 
-def observation_ids(selection: StructuralSelection) -> tuple[IndicatorId, ...]:
+def selected_observation_ids(selection: StructuralSelection) -> tuple[IndicatorId, ...]:
     """Return stable observation IDs in compiled indicator order."""
     return tuple(indicator.observation.id for indicator in observed_indicators(selection))
 
 
-def observation_names(selection: StructuralSelection) -> tuple[str, ...]:
+def selected_observation_names(selection: StructuralSelection) -> tuple[str, ...]:
     """Return observation display labels in compiled indicator order."""
     return tuple(indicator.observation.name for indicator in observed_indicators(selection))
 
@@ -121,7 +115,7 @@ def observation_families(selection: StructuralSelection) -> tuple[DistributionFa
     return tuple(likelihood.law.family for likelihood in _likelihoods(selection))
 
 
-def observation_level_counts(selection: StructuralSelection) -> tuple[int, ...]:
+def selected_observation_level_counts(selection: StructuralSelection) -> tuple[int, ...]:
     """Count declared levels for ordinal and categorical observations, using zero otherwise."""
     return tuple(
         len(indicator.observation.levels)

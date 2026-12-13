@@ -17,7 +17,7 @@ from grassmoth.artifacts.sampling import (
     PathUpdateSpec,
     SamplerSpec,
 )
-from grassmoth.models.ssm.inference.fit import fit
+from grassmoth.models.ssm.inference.fit import run_inference_fit as fit
 from grassmoth.models.ssm.inference.samplers.nuts import NutsDARun, run_nuts_da
 from grassmoth.models.ssm.inference.types import MCMCPosterior
 from grassmoth_test_support.compute import EXECUTION_CONTEXT, compile_program

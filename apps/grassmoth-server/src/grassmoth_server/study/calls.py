@@ -271,7 +271,7 @@ async def _progress_response(workspace_id: str, progress: CallProgress) -> Actio
     )
 
 
-async def poll_action(
+async def read_action_poll(
     workspace_id: str,
     action: ActionId,
     call_id: CallId,
@@ -314,7 +314,7 @@ async def poll_action(
     return await _progress_response(workspace_id, progress)
 
 
-async def get_timeline(
+async def read_timeline(
     workspace_id: str, temporal_client: TemporalClientProvider
 ) -> TimelineResponse | StudyError:
     """Timeline metadata: call IDs, retained arguments, outcome summaries and dependencies. The viewer reads complete results and messages with GET using each call_id."""

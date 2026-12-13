@@ -17,7 +17,7 @@ from grassmoth.models.ssm.execution.observation_operator import (
     expected_observation_mean,
     trajectory_observation_log_probs,
 )
-from grassmoth.models.ssm.inference.fit import fit
+from grassmoth.models.ssm.inference.fit import run_inference_fit as fit
 from grassmoth.models.ssm.inference.parameter_tracing import _discover_sites
 from grassmoth.models.ssm.inference.types import JointPosteriorDraws, MCMCPosterior
 from grassmoth.models.ssm.preparation.preflight import ObservationPreflightFailure

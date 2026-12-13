@@ -632,7 +632,7 @@ def test_edit_model_parent_pins_the_selected_model_for_identity_checks_and_prove
     study, client, parent_kind
 ):
     from grassmoth.actions.contracts.io import EditModelOutput
-    from grassmoth_server.actions.edit_model import edit_model
+    from grassmoth_server.actions.edit_model import run_edit_model as edit_model
     from grassmoth_server.study.records import record_dependencies
     from grassmoth_server_test_support.helpers import write_initial_model
     from grassmoth_test_support.helpers import make_model

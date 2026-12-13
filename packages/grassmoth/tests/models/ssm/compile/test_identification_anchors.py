@@ -770,8 +770,8 @@ class TestOrderedThresholds:
     def test_ordinal_only_construct_compiles(self):
         """Well-at-zero anchors location; the fixed logistic link anchors scale."""
         dynamical_model_spec = _ordinal_only_construct_compiles__with_likelihoods()
-        assert numeric.categorical_anchors(compile_model_fixture(dynamical_model_spec)) is not None
-        assert not any(numeric.categorical_anchors(compile_model_fixture(dynamical_model_spec)))
+        compiled = compile_model_fixture(dynamical_model_spec)
+        assert not any(obs.categorical_anchor for obs in compiled.observations)
         assert (
             float(compile_model_fixture(dynamical_model_spec).loading_block.template[0, 0]) == 1.0
         )
@@ -913,23 +913,19 @@ class TestLocationAnchors:
 class TestCategoricalAnchors:
     def test_categorical_loading_pinned_in_mixed_construct(self):
         dynamical_model_spec = _categorical_loading_pinned_in_mixed_construct__with_likelihoods()
-        assert numeric.observation_names(compile_model_fixture(dynamical_model_spec)) is not None
-        assert numeric.categorical_anchors(compile_model_fixture(dynamical_model_spec)) is not None
-        cat_row = numeric.observation_names(compile_model_fixture(dynamical_model_spec)).index(
-            "mood_kind"
-        )
-        assert (
-            float(compile_model_fixture(dynamical_model_spec).loading_block.template[cat_row, 0])
-            == 1.0
-        )
-        assert not compile_model_fixture(dynamical_model_spec).loading_block.free_support[
-            cat_row, 0
-        ]
-        assert not numeric.categorical_anchors(compile_model_fixture(dynamical_model_spec))[cat_row]
+        compiled = compile_model_fixture(dynamical_model_spec)
+        assert numeric.observation_names(compiled) is not None
+        cat_row = numeric.observation_names(compiled).index("mood_kind")
+        assert float(compiled.loading_block.template[cat_row, 0]) == 1.0
+        assert not compiled.loading_block.free_support[cat_row, 0]
+        assert not compiled.observations[cat_row].categorical_anchor
 
     def test_all_categorical_construct_gets_anchor_slope(self):
         dynamical_model_spec = _all_categorical_construct_gets_anchor_slope__with_likelihoods()
-        assert numeric.categorical_anchors(compile_model_fixture(dynamical_model_spec)) == (True,)
+        assert tuple(
+            obs.categorical_anchor
+            for obs in compile_model_fixture(dynamical_model_spec).observations
+        ) == (True,)
         assert numeric.observation_level_counts(compile_model_fixture(dynamical_model_spec)) == (3,)
 
         laws = materialize_observation_laws(

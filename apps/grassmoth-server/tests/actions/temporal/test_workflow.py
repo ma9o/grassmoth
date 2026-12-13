@@ -72,7 +72,7 @@ async def _submit(workspace, request, clients) -> ActionPoll:
 
 
 async def _timeline(workspace, clients) -> TimelineResponse:
-    response = await study_calls.get_timeline(workspace, clients)
+    response = await study_calls.read_timeline(workspace, clients)
     assert isinstance(response, TimelineResponse), response
     return response
 
@@ -176,7 +176,7 @@ def test_study_workflow_journey(machine_env, monkeypatch):
                             result_type=cast("type[CallProgress]", CallProgress),
                         )
                         await handle.get_update_handle(str(progress.attempt_id)).result()
-                        response = await study_api.poll_action(
+                        response = await study_api.read_action_poll(
                             workspace_id, response.action, response.call_id, clients
                         )
                     polled = response.decode() if isinstance(response, ActionResult) else response
@@ -542,7 +542,7 @@ def test_timeline_reports_only_attempts_a_live_workflow_executes(machine_env, mo
                 assert running.call_id == preparing.call_id
                 assert running.action == "prepare_data"
                 assert set(running.model_dump()) == {"call_id", "action", "request"}
-                polled = await study_calls.poll_action(
+                polled = await study_calls.read_action_poll(
                     workspace_id, running.action, running.call_id, clients
                 )
                 assert not isinstance(polled, StudyError)

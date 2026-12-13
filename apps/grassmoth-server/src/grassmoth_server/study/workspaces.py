@@ -6,7 +6,7 @@ from grassmoth_server.storage import paths as data_module
 from grassmoth_server.study.calls import actions_enabled, parse_workspace_id
 
 
-def list_workspaces() -> tuple[str, ...]:
+def discover_workspaces() -> tuple[str, ...]:
     """List workspace directories without opening their study histories."""
     entries = storage.listdir(data_module.data_root(), directories_only=True)
     names = (entry.rstrip("/").rsplit("/", 1)[-1] for entry in entries)

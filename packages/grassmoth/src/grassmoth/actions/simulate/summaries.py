@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from grassmoth.artifacts.simulation import SimulationEvidence
 
 
-def category_probabilities(
+def _category_probabilities(
     values: np.ndarray, mask: np.ndarray, levels: tuple[str, ...]
 ) -> CategoryProbabilitySummary:
     """Keep the full categorical distribution and per-time effective draw count."""
@@ -69,14 +69,14 @@ def simulation_summary(evidence: SimulationEvidence) -> SimulationSummary:
             if (frame := central_frame(observations[:, :, index])) is not None
         },
         action_category_probabilities={
-            variables[index].id: category_probabilities(
+            variables[index].id: _category_probabilities(
                 observed[:, :, index], mask[:, :, index], levels
             )
             for index, levels in category_levels.items()
             if levels
         },
         reference_category_probabilities={
-            variables[index].id: category_probabilities(
+            variables[index].id: _category_probabilities(
                 reference_observed[:, :, index], mask[:, :, index], levels
             )
             for index, levels in category_levels.items()

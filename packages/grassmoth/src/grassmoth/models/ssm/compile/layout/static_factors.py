@@ -9,7 +9,7 @@ import numpy as np
 
 from grassmoth.artifacts.model.parameter import SiteKind, SupportClass
 from grassmoth.artifacts.model.parameter_context import coefficient_value
-from grassmoth.models.ssm.compile.layout.axes import state_names
+from grassmoth.models.ssm.compile.layout.axes import selected_state_names
 from grassmoth.models.ssm.compile.layout.coefficients import _quantity_values
 from grassmoth.models.ssm.compile.layout.errors import NumericalSupportError
 from grassmoth.models.ssm.structure.assembly import dense_vector_positions
@@ -104,7 +104,9 @@ def static_factor_names(selection: StructuralSelection) -> tuple[str, ...]:
 
 def static_factor_loadings(selection: StructuralSelection) -> jnp.ndarray:
     """Build the state-by-factor loadings used to represent marginalized static effects."""
-    return jnp.asarray(_build_static_factor_structure(selection, state_names(selection))[2])
+    return jnp.asarray(
+        _build_static_factor_structure(selection, selected_state_names(selection))[2]
+    )
 
 
 def static_scale_block(selection: StructuralSelection) -> SparseBlockSpec[int]:

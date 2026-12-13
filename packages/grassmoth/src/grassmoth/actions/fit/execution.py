@@ -135,9 +135,9 @@ def fit_model(
     # Fit the model and retain the exact joint posterior.
     logger.info("Starting inference kernel...")
     fit_t0 = clock()
-    from grassmoth.models.ssm.inference.fit import fit
+    from grassmoth.models.ssm.inference.fit import run_inference_fit
 
-    result = fit(
+    result = run_inference_fit(
         prepared.inputs.prior_runtime_bundle,
         prepared.panel,
         sampler=sampler,

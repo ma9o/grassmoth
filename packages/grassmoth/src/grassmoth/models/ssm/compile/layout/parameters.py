@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from grassmoth.artifacts.probability.families import DistributionFamily
 from grassmoth.compilation_errors import IncompleteModelError
-from grassmoth.models.ssm.compile.layout.axes import observed_indicators, state_ids
+from grassmoth.models.ssm.compile.layout.axes import observed_indicators
 from grassmoth.models.ssm.compile.layout.observations import (
     loading_block,
     observation_mean_block,
@@ -18,6 +18,7 @@ from grassmoth.models.ssm.compile.layout.states import (
     initial_mean_block,
 )
 from grassmoth.models.ssm.compile.layout.static_factors import static_scale_block
+from grassmoth.models.structure import selected_state_ids
 
 if TYPE_CHECKING:
     from grassmoth.models.ssm.structure.blocks import (
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
     from grassmoth.models.structure import StructuralSelection
 
 
-def parameter_blocks(
+def compile_parameter_blocks(
     selection: StructuralSelection,
 ) -> tuple[
     DiffusionBlockSpec,
@@ -67,7 +68,7 @@ def _require_execution_choices(selection: StructuralSelection) -> None:
     validate_execution_structure(selection)
     dynamical_model_spec = selection.dynamical_model_spec
 
-    for identity in state_ids(selection):
+    for identity in selected_state_ids(selection):
         construct = dynamical_model_spec.get_construct(identity)
         if construct.role == "exogenous":
             if construct.distribution is None:

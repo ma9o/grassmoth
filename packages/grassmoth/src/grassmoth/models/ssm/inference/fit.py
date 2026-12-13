@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from grassmoth.models.ssm.preparation.binding import BoundPanel
 
 
-def fit(
+def run_inference_fit(
     priors: PriorRuntimeBundle,
     panel: BoundPanel,
     *,

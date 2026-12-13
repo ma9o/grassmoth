@@ -52,7 +52,7 @@ def component_identity(
         indicators = {
             item.observation.name: item for item in structure.dynamical_model_spec.indicators
         }
-        indicator = indicators[axes.observation_names(structure)[indices[0]]]
+        indicator = indicators[axes.selected_observation_names(structure)[indices[0]]]
         codebook = (
             "ordinal"
             if kind in {SiteKind.OBS_ORDERED_BASE, SiteKind.OBS_ORDERED_GAPS}
@@ -87,7 +87,7 @@ def component_identity(
         constructs = {item.name: item.id for item in structure.dynamical_model_spec.constructs}
         position = site.positions[coordinate.flat_index]
         row = position[0] if isinstance(position, tuple) else position
-        basis = [constructs[name] for name in axes.state_names(structure)[: row + 1]]
+        basis = [constructs[name] for name in axes.selected_state_names(structure)[: row + 1]]
         key = ["cholesky", basis]
     elif any(n > 1 for n in site.shape) and isinstance(selection, WholeSiteSelection):
         raise ValueError(f"Parameter {parameter.name!r} needs explicit scientific component axes")

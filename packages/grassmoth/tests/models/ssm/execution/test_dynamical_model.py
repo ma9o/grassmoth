@@ -233,7 +233,7 @@ def test_forward_simulation_passes_the_declared_model_to_the_ode_solver(monkeypa
         return paths
 
     monkeypatch.setattr(simulator, "solve_ode_state_path", solve)
-    actual = simulator.simulate(field, params, Intervention.none(), initial, grid)
+    actual = simulator.simulate_intervention(field, params, Intervention.none(), initial, grid)
     assert actual is paths
 
 
@@ -288,7 +288,7 @@ def test_indexed_sde_keeps_its_brownian_path_and_uses_dynestyx_evolution(monkeyp
         return SimpleNamespace(ys=paths)
 
     monkeypatch.setattr(simulator.dfx, "diffeqsolve", solve)
-    actual = simulator.simulate(
+    actual = simulator.simulate_intervention(
         field,
         params,
         Intervention.none(),

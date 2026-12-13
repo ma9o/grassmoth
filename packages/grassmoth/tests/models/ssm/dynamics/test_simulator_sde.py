@@ -19,7 +19,9 @@ from grassmoth.models.ssm.dynamics.simulator import (
     SimulationConfig,
     _IndexedBrownianPath,
     _PreparedSteps,
-    simulate,
+)
+from grassmoth.models.ssm.dynamics.simulator import (
+    simulate_intervention as simulate,
 )
 from grassmoth.models.ssm.dynamics.spec import DynamicsSpec, compile_dynamics
 from grassmoth.models.ssm.dynamics.vector_field import VectorFieldArgs

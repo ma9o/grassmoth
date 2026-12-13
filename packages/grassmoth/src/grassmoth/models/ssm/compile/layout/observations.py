@@ -14,12 +14,12 @@ from grassmoth.artifacts.model.semantics import indicator_requires_observation_i
 from grassmoth.artifacts.probability.families import DistributionFamily
 from grassmoth.models.parameters import execution_parameters
 from grassmoth.models.ssm.compile.layout.axes import (
-    diffusion_families,
     n_observations,
-    n_states,
     observation_families,
-    observation_level_counts,
     observed_indicators,
+    selected_diffusion_families,
+    selected_observation_level_counts,
+    selected_state_count,
 )
 from grassmoth.models.ssm.compile.layout.coefficients import _quantity_values
 from grassmoth.models.ssm.compile.layout.errors import NumericalSupportError
@@ -63,7 +63,7 @@ def categorical_anchors(selection: StructuralSelection) -> tuple[bool, ...]:
 
 def loading_block(selection: StructuralSelection) -> SparseBlockSpec[tuple[int, int]]:
     """Compile the observation-by-state loading template and its free coefficient positions."""
-    shape = (n_observations(selection), n_states(selection))
+    shape = (n_observations(selection), selected_state_count(selection))
     template, support = _quantity_values(
         selection, SiteKind.LOADING, np.zeros(shape), np.zeros(shape, dtype=bool)
     )
@@ -133,7 +133,7 @@ def observation_noise_block(selection: StructuralSelection) -> ManifestCholBlock
     )
 
 
-def likelihood_sites(selection: StructuralSelection) -> tuple[SiteDescriptor, ...]:
+def compile_likelihood_sites(selection: StructuralSelection) -> tuple[SiteDescriptor, ...]:
     """Declare emission/process hyperparameters in their native sampling order."""
     sites = []
     families = set(observation_families(selection))
@@ -155,7 +155,7 @@ def likelihood_sites(selection: StructuralSelection) -> tuple[SiteDescriptor, ..
                 )
             )
     n = n_observations(selection)
-    cutpoints = max(max(observation_level_counts(selection), default=0) - 1, 0)
+    cutpoints = max(max(selected_observation_level_counts(selection), default=0) - 1, 0)
     if DistributionFamily.ORDERED_LOGISTIC in families and cutpoints:
         base = COEFFICIENT_MEANINGS["cutpoint_base"]
         sites.append(
@@ -195,7 +195,7 @@ def likelihood_sites(selection: StructuralSelection) -> tuple[SiteDescriptor, ..
                     prior_field=name,
                 )
             )
-    if DistributionFamily.STUDENT_T in diffusion_families(selection):
+    if DistributionFamily.STUDENT_T in selected_diffusion_families(selection):
         meaning = COEFFICIENT_MEANINGS["process_degrees_of_freedom"]
         sites.append(
             SiteDescriptor(

@@ -11,7 +11,7 @@ from temporalio.exceptions import ApplicationError
 from grassmoth.public import AggregatedCompileError, IncompleteModelError
 from grassmoth_server.actions.call_logs import collect_call_snapshot
 from grassmoth_server.actions.contracts.requests import PrepareDataRequest, call_identity
-from grassmoth_server.actions.edit_model import edit_model
+from grassmoth_server.actions.edit_model import run_edit_model
 from grassmoth_server.actions.errors import ActionExecutionError
 from grassmoth_server.actions.input_resolution import input_state
 from grassmoth_server.actions.messages import (
@@ -86,7 +86,7 @@ async def run_action_activity(activity_input: ActionInput) -> ActionAttempt:
 @activity.defn
 async def edit_model_activity(activity_input: EditModelActivityInput) -> EditAttempt:
     """Execute a model edit and wrap its applied or rejected outcome as an edit attempt."""
-    result = edit_model(activity_input.workspace_id, activity_input.request)
+    result = run_edit_model(activity_input.workspace_id, activity_input.request)
     return EditAttempt(request=activity_input.request, outcome=result, action="edit_model")
 
 

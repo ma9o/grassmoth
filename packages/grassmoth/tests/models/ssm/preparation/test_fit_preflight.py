@@ -23,7 +23,7 @@ from grassmoth.artifacts.model.parameter_spec import ParameterSpec
 from grassmoth.artifacts.model.reasoning import ReasoningSpec
 from grassmoth.artifacts.observations.spec import NumericMeasurement
 from grassmoth.artifacts.sampling import SamplerSpec
-from grassmoth.models.ssm.inference.fit import fit
+from grassmoth.models.ssm.inference.fit import run_inference_fit as fit
 from grassmoth.models.ssm.preparation.preflight import (
     ObservationPreflightFailure,
     validate_observation_support_for_fit,

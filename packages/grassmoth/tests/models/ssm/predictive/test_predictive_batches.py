@@ -262,7 +262,7 @@ def test_discrete_diagnostics_share_cutpoints_anchors_and_declared_probabilities
         # The categorical anchor must replace 99 by +1, and padded entries vanish.
         "obs_cat_slopes": jnp.full((2, 2, 3), 99.0),
     }
-    assert numeric.categorical_anchors(compile_model_fixture(dynamical_model_spec))[1]
+    assert compile_model_fixture(dynamical_model_spec).observations[1].categorical_anchor
     predictors = jnp.broadcast_to(jnp.array([-100.0, 0.0, 100.0])[None, :, None], (2, 3, 2))
     batch = PredictiveDraws(
         parameters={**raw, "manifest_cov": jnp.broadcast_to(jnp.eye(2), (2, 2, 2))},

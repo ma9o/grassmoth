@@ -21,6 +21,7 @@ from grassmoth.models.ssm.structure.sites import (
     ScalarSiteSelection,
     WholeSiteSelection,
 )
+from grassmoth.models.structure import selected_state_ids
 
 if TYPE_CHECKING:
     from grassmoth.artifacts.model.parameter_spec import ParameterSpec
@@ -81,8 +82,10 @@ def build_site_bindings(
 
     dynamical_model_spec = structure.dynamical_model_spec
     bindings = _native_dynamics_bindings(components, {site.name: site for site in sites})
-    latent = {identity: index for index, identity in enumerate(axes.state_ids(structure))}
-    manifest = {identity: index for index, identity in enumerate(axes.observation_ids(structure))}
+    latent = {identity: index for index, identity in enumerate(selected_state_ids(structure))}
+    manifest = {
+        identity: index for index, identity in enumerate(axes.selected_observation_ids(structure))
+    }
     errors: list[str] = []
 
     for parameter in parameters:

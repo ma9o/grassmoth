@@ -15,7 +15,7 @@ from grassmoth.artifacts.model.expressions import coefficient, state
 from grassmoth.artifacts.model.mechanism import DriftMechanismSpec
 from grassmoth_server.actions.contracts.inputs import EditModelInput
 from grassmoth_server.actions.contracts.requests import EditModelRequest
-from grassmoth_server.actions.edit_model import edit_model
+from grassmoth_server.actions.edit_model import run_edit_model as edit_model
 from grassmoth_server.actions.messages import edit_messages
 from grassmoth_server.study.persistence.store import ArtifactStore, read_model
 from grassmoth_server.study.records import Applied, Rejected

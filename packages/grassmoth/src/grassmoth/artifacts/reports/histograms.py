@@ -31,7 +31,7 @@ def histogram_draws(draws: ArrayLike, *, max_bins: int = 25) -> list[HistogramBi
     ]
 
 
-def empirical_distribution(values: np.ndarray) -> EmpiricalDistribution:
+def empirical_histogram(values: np.ndarray) -> EmpiricalDistribution:
     """Compute the empirical CDF at distinct finite values, retaining duplicate frequencies."""
     unique, counts = np.unique(values[np.isfinite(values)], return_counts=True)
     cumulative = np.cumsum(counts) / counts.sum() if counts.size else np.empty(0)

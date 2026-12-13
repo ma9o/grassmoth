@@ -179,10 +179,10 @@ async def run_action_locally(
     """Run an action directly against its recorded inputs."""
     store = ArtifactStore(workspace_id)
     if isinstance(request, ModelDiffRequest):
-        from grassmoth_server.actions.model_diff import model_diff
+        from grassmoth_server.actions.model_diff import read_model_diff
 
         report = await asyncio.to_thread(
-            model_diff, workspace_id, request.input.before_ref, request.input.after_ref
+            read_model_diff, workspace_id, request.input.before_ref, request.input.after_ref
         )
         return Applied(
             result=store.write_result(report, call_id=call_identity(request)),

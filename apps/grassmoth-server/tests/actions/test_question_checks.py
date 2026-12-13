@@ -197,7 +197,7 @@ def test_an_edit_allows_upstream_causes_confounders_and_feedback_that_reaches_th
 
 def test_an_off_path_model_edit_retains_the_connected_branch(tmp_path, monkeypatch):
     from grassmoth_server.actions.contracts.requests import EditModelRequest
-    from grassmoth_server.actions.edit_model import edit_model
+    from grassmoth_server.actions.edit_model import run_edit_model as edit_model
     from grassmoth_server.storage import paths as data
     from grassmoth_server.study.persistence.store import ArtifactStore
     from grassmoth_server.study.state import StudyState

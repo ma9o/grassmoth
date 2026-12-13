@@ -245,7 +245,7 @@ class TestSiteRegistry:
         compiled = simple_model.compiled_dynamical_model
         registry = build_site_registry(compiled)
         T = 2
-        obs = jnp.zeros((T, numeric.n_observations(compiled)))
+        obs = jnp.zeros((T, len(compiled.observations)))
         times = jnp.linspace(0, 1, T)
         site_info = _discover_sites(
             simple_model.prior_runtime_bundle,
@@ -261,7 +261,7 @@ class TestSiteRegistry:
         compiled = dag_model.compiled_dynamical_model
         registry = build_site_registry(compiled)
         T = 2
-        obs = jnp.zeros((T, numeric.n_observations(compiled)))
+        obs = jnp.zeros((T, len(compiled.observations)))
         times = jnp.linspace(0, 1, T)
         site_info = _discover_sites(
             dag_model.prior_runtime_bundle,
@@ -278,7 +278,7 @@ class TestSiteRegistry:
         model = compile_fit_fixture(dynamical_model_spec)
         registry = build_site_registry(compile_model_fixture(dynamical_model_spec))
         T = 2
-        obs = jnp.zeros((T, numeric.n_observations(compile_model_fixture(dynamical_model_spec))))
+        obs = jnp.zeros((T, len(compile_model_fixture(dynamical_model_spec).observations)))
         times = jnp.linspace(0, 1, T)
         site_info = _discover_sites(
             model.prior_runtime_bundle,
@@ -378,7 +378,7 @@ class TestSiteRegistry:
         assert site_map["static_state_sd_free"].shape == (1,)
         assert site_map["static_state_sd_free"].support == SupportClass.POSITIVE
 
-        obs = jnp.zeros((5, numeric.n_observations(compile_model_fixture(dynamical_model_spec))))
+        obs = jnp.zeros((5, len(compile_model_fixture(dynamical_model_spec).observations)))
         times = jnp.arange(5, dtype=jnp.float32)
         site_info = _discover_sites(
             model.prior_runtime_bundle,

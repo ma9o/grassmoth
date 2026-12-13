@@ -668,7 +668,9 @@ class TestRuntimeStructuralSupport:
         np.testing.assert_allclose(
             compile_model_fixture(spec).static_factor_loadings, [[1.0], [1.0]]
         )
-        assert numeric.static_factor_names(compile_model_fixture(spec)) == ("tau_u_shared",)
+        assert tuple(sf.name for sf in compile_model_fixture(spec).static_factors) == (
+            "tau_u_shared",
+        )
         np.testing.assert_array_equal(
             compile_model_fixture(spec).initial_covariance_block.correlation_support,
             np.zeros((2, 2), dtype=bool),
@@ -768,7 +770,7 @@ class TestRuntimeStructuralSupport:
         )
         assert compile_model_fixture(dynamical_model_spec).loading_block.free_support is not None
         assert numeric.n_states(compile_model_fixture(dynamical_model_spec)) == 3
-        assert numeric.n_observations(compile_model_fixture(dynamical_model_spec)) == 4
+        assert len(compile_model_fixture(dynamical_model_spec).observations) == 4
 
 
 # ═══════════════════════════════════════════════════════════════════════

@@ -10,11 +10,11 @@ from grassmoth.artifacts.model.parameter import SiteKind
 from grassmoth.artifacts.model.parameter_context import coefficient_value
 from grassmoth.models.parameters import execution_coefficient_uses
 from grassmoth.models.ssm.compile.layout.axes import (
-    observation_ids,
-    state_ids,
+    selected_observation_ids,
     time_invariant_mask,
 )
 from grassmoth.models.ssm.compile.layout.errors import NumericalSupportError
+from grassmoth.models.structure import selected_state_ids
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -26,8 +26,8 @@ if TYPE_CHECKING:
 
 def quantity_position(selection: StructuralSelection, parameter: CoefficientUse) -> tuple[int, ...]:
     """Locate a scientific scalar by its owners in the derived execution axes."""
-    state = {key: i for i, key in enumerate(state_ids(selection))}
-    observation = {key: i for i, key in enumerate(observation_ids(selection))}
+    state = {key: i for i, key in enumerate(selected_state_ids(selection))}
+    observation = {key: i for i, key in enumerate(selected_observation_ids(selection))}
     owners = {owner.id for owner in parameter.owners}
 
     def one(axis: Mapping[ConstructId, int] | Mapping[IndicatorId, int]) -> int:
@@ -80,7 +80,7 @@ def _quantity_values(
         if parameter.quantity != kind:
             continue
         if kind == SiteKind.T0_MEANS and not any(
-            owner.id in state_ids(selection) for owner in parameter.owners
+            owner.id in selected_state_ids(selection) for owner in parameter.owners
         ):
             continue
         position = quantity_position(selection, parameter)
@@ -97,7 +97,7 @@ def _quantity_values(
                 if kind == SiteKind.DIFFUSION_LOWER
                 else "initial_state_correlation"
             )
-            pair = {state_ids(selection)[index] for index in position}
+            pair = {selected_state_ids(selection)[index] for index in position}
             if not any(
                 kind == expected_kind and {first, second} == pair
                 for first, second, kind in selection.induced_dependencies

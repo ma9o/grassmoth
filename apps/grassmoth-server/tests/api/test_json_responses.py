@@ -48,7 +48,7 @@ def test_post_and_poll_negotiate_all_actions_and_statuses(monkeypatch, accept, m
             return ActionResult(payload=payload)
 
         monkeypatch.setattr(calls, "submit_action", result)
-        monkeypatch.setattr(calls, "poll_action", result)
+        monkeypatch.setattr(calls, "read_action_poll", result)
         path = f"/api/studies/SYNTHETIC/{example.request.action}"
         request_body = example.request.model_dump(mode="json")
         if example.request.action == "prepare_data":
@@ -189,7 +189,7 @@ def test_http_errors_stay_json(monkeypatch):
     async def unknown(*_args):
         return StudyError(code="unknown_call", detail="No saved call")
 
-    monkeypatch.setattr(calls, "poll_action", unknown)
+    monkeypatch.setattr(calls, "read_action_poll", unknown)
     response = TestClient(app).get(
         f"/api/studies/MISSING/fit/call:{'0' * 64}", headers={"Accept": "application/msgpack"}
     )

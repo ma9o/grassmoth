@@ -1,7 +1,7 @@
 """Execute model staging and action-owned checks in local contract tests."""
 
 from grassmoth_server.actions.contracts.inputs import EditModelInput
-from grassmoth_server.actions.edit_model import edit_model
+from grassmoth_server.actions.edit_model import run_edit_model as edit_model
 from grassmoth_server_test_support.model_output import model_output
 from grassmoth_server_test_support.storage import result_blob
 from grassmoth_test_support.helpers import fixture_entity_id
@@ -15,7 +15,7 @@ def edit_and_check(workspace_id, request, state):
 def model_root(workspace_id, question=None):
     """Publish the study question as the lineage root, as edit_model does."""
     from grassmoth_server.actions.contracts.requests import EditModelRequest
-    from grassmoth_server.actions.edit_model import edit_model
+    from grassmoth_server.actions.edit_model import run_edit_model as edit_model
     from grassmoth_server.study.persistence.history import StudyRepository
     from grassmoth_test_support.purpose import initial_model
 

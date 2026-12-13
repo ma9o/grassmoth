@@ -98,7 +98,7 @@ def _make_panel(inputs: CompiledFitInputs) -> BoundPanel:
 def _panel_observations(panel):
     from grassmoth.artifacts.arrays import NumericalArray
     from grassmoth.artifacts.observations.history import ObservationHistory
-    from grassmoth.artifacts.reports.histograms import empirical_distribution
+    from grassmoth.artifacts.reports.histograms import empirical_histogram as empirical_distribution
 
     def nullable(values):
         return tuple(None if np.isnan(value) else float(value) for value in values)
@@ -128,7 +128,9 @@ def test_fit_model_logs_runtime_summary_and_diagnostic_boundaries(monkeypatch, c
 
     monkeypatch.setattr(compilation, "compile_ssm_inputs_from_model", lambda _selection: fake_model)
     monkeypatch.setattr(runtime_module, "bind_panel", lambda *_args, **_kwargs: runtime)
-    monkeypatch.setattr(inference_fit, "fit", lambda _priors, _panel, **_kwargs: fake_result)
+    monkeypatch.setattr(
+        inference_fit, "run_inference_fit", lambda _priors, _panel, **_kwargs: fake_result
+    )
 
     data_for_model = _panel_observations(runtime)
 

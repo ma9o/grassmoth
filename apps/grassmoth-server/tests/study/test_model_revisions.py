@@ -161,7 +161,7 @@ def test_statistical_enrichment_preserves_structural_and_measurement_inputs():
 
 
 def test_model_diff_addresses_initial_and_edited_models_without_checkpoint_traversal(workspace):
-    from grassmoth_server.actions.model_diff import model_diff
+    from grassmoth_server.actions.model_diff import read_model_diff as model_diff
     from grassmoth_server.study.errors import StudyLookupError
     from grassmoth_server.study.persistence.store import ArtifactStore, read_model
     from grassmoth_server.study.records import AttemptRecord, EditAttempt, Raised

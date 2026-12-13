@@ -16,7 +16,11 @@ from grassmoth.models.ssm.dynamics.intervention import (
     Intervention,
     VariableOverride,
 )
-from grassmoth.models.ssm.dynamics.simulator import ProcessNoise, SimulationConfig, simulate
+from grassmoth.models.ssm.dynamics.simulator import (
+    ProcessNoise,
+    SimulationConfig,
+    simulate_intervention,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -120,7 +124,7 @@ def vmap_simulate_interventions_from_state(
                     for index in sorted(inputs)
                 )
             )
-            ys = simulate(
+            ys = simulate_intervention(
                 dynamics.vector_field,
                 params,
                 held_inputs,

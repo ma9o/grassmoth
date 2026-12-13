@@ -9,7 +9,7 @@ from grassmoth.artifacts.observations.reference import DataRef
 from grassmoth_server.actions.contracts.effects import ActionEffects
 from grassmoth_server.actions.contracts.inputs import EditModelInput
 from grassmoth_server.actions.contracts.requests import EditModelRequest
-from grassmoth_server.actions.edit_model import edit_model
+from grassmoth_server.actions.edit_model import run_edit_model as edit_model
 from grassmoth_server.study.persistence.history import StudyRepository
 from grassmoth_server.study.persistence.store import ArtifactStore
 from grassmoth_server.study.records import Applied

@@ -13,7 +13,9 @@ from grassmoth_server.study.persistence.store import (
 from grassmoth_server.study.records import Applied, Rejected
 
 
-def edit_model(workspace_id: str, request: EditModelRequest[GitOid]) -> Applied[GitOid] | Rejected:
+def run_edit_model(
+    workspace_id: str, request: EditModelRequest[GitOid]
+) -> Applied[GitOid] | Rejected:
     """Keep reference resolution and publication outside the scientific edit."""
     from grassmoth_server.bootstrap import initialize_numerical_runtime
 

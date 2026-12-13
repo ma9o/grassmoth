@@ -55,7 +55,7 @@ async def poll_action(
 ) -> Response:
     """Read an existing call by ID. Never resolve inputs, start a workflow, execute, or retry. The envelope and accumulated messages match POST, including cached failures."""
     return _http_response(
-        await calls.poll_action(workspace_id, action, call_id, temporal_client), request
+        await calls.read_action_poll(workspace_id, action, call_id, temporal_client), request
     )
 
 
@@ -134,7 +134,7 @@ async def get_timeline(
     workspace_id: str, temporal_client: Annotated[TemporalClientProvider, Depends(temporal_client)]
 ) -> TimelineResponse:
     """Timeline metadata: call IDs, retained arguments, outcome summaries and dependencies. The viewer reads complete results and messages with GET using each call_id."""
-    result = await calls.get_timeline(workspace_id, temporal_client)
+    result = await calls.read_timeline(workspace_id, temporal_client)
     if isinstance(result, StudyError):
         raise_study_error(result)
     return result

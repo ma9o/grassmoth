@@ -179,7 +179,7 @@ def test_model_input_paths_hold_and_interventions_override_later_points(monkeypa
     # Isolate dated assignment control flow; no scientific solver runs in this contract.
     monkeypatch.setattr(
         orchestration,
-        "simulate",
+        "simulate_intervention",
         lambda _field, _params, _intervention, initial, times, _config, **_kwargs: jnp.broadcast_to(
             initial, (len(times), len(initial))
         ),

@@ -19,7 +19,7 @@ def _model_revision(workspace_id: str, revision: GitOid) -> DynamicalModelSpec:
     return model_values(store, read_model(store, revision))
 
 
-def model_diff(workspace_id: str, before_id: GitOid, after_id: GitOid) -> ModelDiffOutput:
+def read_model_diff(workspace_id: str, before_id: GitOid, after_id: GitOid) -> ModelDiffOutput:
     """Compare saved spec documents without compiling or evaluating scientific findings."""
     before = _model_revision(workspace_id, before_id)
     after = _model_revision(workspace_id, after_id)

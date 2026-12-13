@@ -183,7 +183,7 @@ class _IndexedBrownianPath(dfx.AbstractBrownianPath[Array | dfx.BrownianIncremen
         return increment
 
 
-def simulate(
+def simulate_intervention(
     vector_field: VectorField,
     params: tuple[Mapping[str, Array], ...],
     intervention: Intervention,

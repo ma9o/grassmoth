@@ -111,7 +111,7 @@ def test_incomplete_model_is_rejected_off_loop_before_inference(workspace, monke
     monkeypatch.setattr(store_module, "read_model", read_model_off_loop)
 
     local = Mock()
-    monkeypatch.setattr(inference_fit, "fit", local)
+    monkeypatch.setattr(inference_fit, "run_inference_fit", local)
     store = ArtifactStore(workspace)
     model = seed_record(
         store,

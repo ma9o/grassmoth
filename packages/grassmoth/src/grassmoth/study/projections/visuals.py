@@ -10,7 +10,7 @@ import polars as pl
 from grassmoth.artifacts.arrays import ArrayVector, NumericalArray
 from grassmoth.artifacts.observations.history import ObservationHistory
 from grassmoth.artifacts.observations.time import ObservationInstant
-from grassmoth.artifacts.reports.histograms import empirical_distribution
+from grassmoth.artifacts.reports.histograms import empirical_histogram
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -42,7 +42,7 @@ def observation_history(time_origin: datetime, panel: pl.DataFrame) -> Observati
         values=tuple(float(value) if value is not None else None for value in panel["value"]),
         support_start=days("support_start"),
         support_end=days("support_end"),
-        empirical=empirical_distribution(values),
+        empirical=empirical_histogram(values),
     )
 
 
@@ -73,7 +73,7 @@ def simulation_observation_histories(
                     array=evidence.observation_layout.support_end_times,
                     indices=(None, column),
                 ),
-                empirical=empirical_distribution(values),
+                empirical=empirical_histogram(values),
             )
             for column, variable in enumerate(evidence.observation_layout.variables)
             for values in (

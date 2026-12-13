@@ -374,7 +374,7 @@ class TestE2ESpecToDiscretization:
         # Dimensions
         assert numeric.n_states(compile_model_fixture(two_construct_model)) == 2  # mood, stress
         assert (
-            numeric.n_observations(compile_model_fixture(two_construct_model)) == 3
+            len(compile_model_fixture(two_construct_model).observations) == 3
         )  # mood_rating, stress_self_report, stress_cortisol
         assert numeric.state_names(compile_model_fixture(two_construct_model)) == ("stress", "mood")
 

@@ -18,7 +18,7 @@ from grassmoth.artifacts.observations.dataset import (
 )
 from grassmoth.artifacts.observations.history import ObservationHistory
 from grassmoth.artifacts.observations.time import OBSERVATION_TIME_TOLERANCE, ObservationInstant
-from grassmoth.artifacts.reports.histograms import empirical_distribution
+from grassmoth.artifacts.reports.histograms import empirical_histogram
 from grassmoth.artifacts.scenarios import StateAssignment
 from grassmoth.models.ssm import compiled_access as numeric
 from grassmoth.models.ssm.counterfactual.orchestration import ResolvedIntervention
@@ -240,7 +240,7 @@ def select_model_observations(
                     support_end=tuple(
                         float(value) if np.isfinite(value) else None for value in ends[keep]
                     ),
-                    empirical=empirical_distribution(values),
+                    empirical=empirical_histogram(values),
                 ),
             )
         )

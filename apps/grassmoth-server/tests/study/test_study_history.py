@@ -190,7 +190,7 @@ def test_out_of_order_publication_selects_submission_order_and_retains_input_par
 
 
 def test_initial_models_are_independent_roots_and_question_edits_inherit_the_model(study):
-    from grassmoth_server.actions.edit_model import edit_model
+    from grassmoth_server.actions.edit_model import run_edit_model as edit_model
     from grassmoth_server.study.persistence.store import read_model
     from grassmoth_server_test_support.action import model_root
 
@@ -326,7 +326,7 @@ def test_comparison_is_a_saved_leaf_of_the_journal(study, monkeypatch, fails, co
 
     monkeypatch.setattr(
         data_diff if comparison_action == "data_diff" else revisions,
-        "read_data_diff" if comparison_action == "data_diff" else "model_diff",
+        "read_data_diff" if comparison_action == "data_diff" else "read_model_diff",
         compare,
     )
     monkeypatch.setattr(study_workflow.workflow, "execute_activity", execute)
@@ -383,7 +383,7 @@ def test_comparison_is_a_saved_leaf_of_the_journal(study, monkeypatch, fails, co
             pytest.fail("A saved comparison must not recompute")
 
         monkeypatch.setattr(data_diff, "read_data_diff", unexpected_comparison)
-        monkeypatch.setattr(revisions, "model_diff", unexpected_comparison)
+        monkeypatch.setattr(revisions, "read_model_diff", unexpected_comparison)
         restarted = StudyRepository("STUDY")
         assert restarted.read_file(leaf.commit_id, "result.msgpack") == repository.read_file(
             leaf.commit_id, "result.msgpack"

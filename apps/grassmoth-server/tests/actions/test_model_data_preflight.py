@@ -10,7 +10,7 @@ from grassmoth.artifacts.identity import GitOid
 from grassmoth.artifacts.observations.preparation import DataPreparationResult
 from grassmoth.artifacts.observations.reference import DataRef
 from grassmoth.artifacts.sampling import SamplerSpec
-from grassmoth.models.ssm.inference.fit import fit
+from grassmoth.models.ssm.inference.fit import run_inference_fit as fit
 from grassmoth.models.structure import StructuralSelection
 from grassmoth_server.actions.contracts.effects import ActionEffects
 from grassmoth_server.actions.contracts.inputs import EditModelInput

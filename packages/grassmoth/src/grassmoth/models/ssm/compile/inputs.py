@@ -19,7 +19,7 @@ from grassmoth.models.ssm.parameterization import (
     PriorRuntimeBundle,
     build_prior_runtime_bundle,
 )
-from grassmoth.models.structure import selected_edges
+from grassmoth.models.structure import selected_edges, selected_state_ids
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -240,9 +240,9 @@ def compile_model(
     try:
         parameters._require_execution_choices(selection)
         require_priors(selection)
-        state_ids = tuple(axes.state_ids(selection))
+        state_ids = tuple(selected_state_ids(selection))
         indicators = axes.observed_indicators(selection)
-        blocks = parameters.parameter_blocks(selection)
+        blocks = parameters.compile_parameter_blocks(selection)
         dynamics_spec = states.dynamics_components(selection)
         static_names = tuple(static_factors.static_factor_names(selection))
         sites = tuple(
@@ -254,7 +254,7 @@ def compile_model(
                         for site in component.iter_sites(f"vf_{index}", n_latent=len(state_ids))
                     ),
                     *(site for block in blocks for site in block.iter_sites()),
-                    *observations.likelihood_sites(selection),
+                    *observations.compile_likelihood_sites(selection),
                 ),
                 key=lambda site: site.name,
             )
@@ -273,7 +273,9 @@ def compile_model(
                     if edge.effect.id == identity
                 ),
             )
-            for identity, family in zip(state_ids, axes.diffusion_families(selection), strict=True)
+            for identity, family in zip(
+                state_ids, axes.selected_diffusion_families(selection), strict=True
+            )
         )
         state_index = {state.id: index for index, state in enumerate(states)}
         anchors = observations.categorical_anchors(selection)
@@ -289,7 +291,7 @@ def compile_model(
         from grassmoth.models.ssm.compile.observations import bind_observation_law
 
         binding_index = {binding.parameter_id: binding for binding in bindings}
-        max_levels = max(axes.observation_level_counts(selection), default=0)
+        max_levels = max(axes.selected_observation_level_counts(selection), default=0)
         observations = tuple(
             CompiledObservation(
                 indicator.observation.resolved(

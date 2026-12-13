@@ -10,7 +10,7 @@ import pytest
 from grassmoth.public import DynamicalModelSpec, GitOid
 from grassmoth_server.actions.contracts.inputs import EditModelInput
 from grassmoth_server.actions.contracts.requests import EditModelRequest, call_identity
-from grassmoth_server.actions.edit_model import edit_model
+from grassmoth_server.actions.edit_model import run_edit_model as edit_model
 from grassmoth_server.storage import paths
 from grassmoth_server.study.persistence.history import StudyRepository
 from grassmoth_server.study.persistence.store import ArtifactStore
