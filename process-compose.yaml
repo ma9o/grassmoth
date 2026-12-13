@@ -2,7 +2,7 @@ version: "0.5"
 
 # Local integration-test stack (docs/guides/agentic_integration_testing.md).
 # Launched by scripts/start_agentic_integration_stack.sh, which sources .env
-# into the environment first — every process below inherits it.
+# if present — every process below inherits it.
 #
 # Targeted operations against the running stack (API pinned to port 8181 by
 # the wrapper script):

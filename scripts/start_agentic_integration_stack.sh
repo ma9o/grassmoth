@@ -71,8 +71,6 @@ need_cmd pgrep
 need_cmd uv
 need_cmd process-compose
 
-[[ -f "$ENV_FILE" ]] || die "Missing $ENV_FILE"
-
 require_port_free "$TEMPORAL_PORT" "Temporal dev server"
 require_port_free "$TOOL_PORT" "Tool server"
 require_port_free "$WEB_PORT" "Next.js dev server"
@@ -83,10 +81,12 @@ fi
 
 mkdir -p "$LOG_DIR"
 
-set -a
-# shellcheck source=/dev/null
-source "$ENV_FILE"
-set +a
+if [[ -f "$ENV_FILE" ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "$ENV_FILE"
+  set +a
+fi
 
 reap_orphaned_codex() {
   # process-compose stops the worker but does not recurse into the headless
