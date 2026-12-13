@@ -2,6 +2,7 @@ import type { IndicatorId } from "@grassmoth/api-types";
 import { indicatorPresentation } from "@/lib/model-asset/inspector";
 import type { ScopeContext } from "@/lib/model-asset/scope";
 import { formatFillNull, humanize } from "@/lib/model-asset/selection";
+import { measurementScale } from "@/lib/model-asset/value-scale";
 import { Hint, KeyValue, Section, StatusIcon } from "../scope-primitives";
 import { SimulatedHistory } from "./law-sections";
 import { Reasoning } from "./reasoning";
@@ -22,6 +23,7 @@ export function IndicatorScope({
     (variable) => variable.observation.id === id,
   );
   const empirical = context.modelSnapshot.profile?.indicators[id]?.profile;
+  const scale = measurementScale(indicator.observation.measurement);
   return (
     <>
       <SimulatedHistory context={context} id={id} kind="indicators" />
@@ -30,7 +32,12 @@ export function IndicatorScope({
           <ObservationPlots modelSnapshot={context.modelSnapshot} id={id} />
           {empirical && (
             <>
-              <ObservedProfile modelSnapshot={context.modelSnapshot} id={id} profile={empirical} />
+              <ObservedProfile
+                modelSnapshot={context.modelSnapshot}
+                id={id}
+                profile={empirical}
+                scale={scale}
+              />
               <Hint>
                 Every prepared value as a dot over the interquartile box; the bar is the median and
                 the diamond the mean.
@@ -97,6 +104,9 @@ export function IndicatorScope({
             <KeyValue
               rows={[
                 ["Type", indicator.observation.measurement.dtype],
+                ...(scale.kind === "levels"
+                  ? ([["Levels", scale.labels.join(", ")]] as const)
+                  : []),
                 ["Aggregation", indicator.observation.aggregation],
                 [
                   "Window",

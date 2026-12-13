@@ -14,6 +14,7 @@ import {
   type SpecPlots,
 } from "@/lib/model-asset/spec-plots";
 import type { StateTrajectory } from "@/lib/model-asset/spec-trajectories";
+import { levelCodebook } from "@/lib/model-asset/value-scale";
 import { Hint, Section } from "../scope-primitives";
 import { ParameterLawSections } from "./law-sections";
 
@@ -103,6 +104,7 @@ function DistributionGlyphSection({
   readonly glyph: Extract<SpecGlyph, { kind: "distribution" }>;
 }) {
   const shapeHint = distributionShapeHint(glyph);
+  const codebook = levelCodebook(glyph.law.scale);
   return (
     <Section title={glyph.label} wide>
       <SpecLawChart
@@ -113,6 +115,7 @@ function DistributionGlyphSection({
         showLabel={glyph.law.label !== glyph.label}
         retained={glyph.retained}
       />
+      {codebook && <Hint>{codebook}</Hint>}
       {shapeHint && <Hint>{shapeHint}</Hint>}
       {hasDistributionEnvelope(glyph) && (
         <Hint>
@@ -135,6 +138,7 @@ function ResponseGlyphSection({
   const singlePoint = glyph.slices.every(
     (slice) => slice.plot.kind === "plot" && slice.plot.value.points.length === 1,
   );
+  const codebook = levelCodebook(glyph.outputScale);
   return (
     <Section title={reading ? "Expected reading" : glyph.label} wide>
       {glyph.slices.map((slice) => {
@@ -149,6 +153,7 @@ function ResponseGlyphSection({
               slice={slice}
               width={330}
               height={132}
+              outputScale={glyph.outputScale}
               output={glyph.output}
               detail
               reading={reading}
@@ -158,6 +163,7 @@ function ResponseGlyphSection({
           </div>
         );
       })}
+      {codebook && <Hint>{codebook}</Hint>}
       {reading && (
         <Hint>
           {singlePoint

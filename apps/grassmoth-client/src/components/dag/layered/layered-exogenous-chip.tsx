@@ -7,6 +7,7 @@ import type { ConstructStatus } from "@/lib/dag/construct-statuses";
 import { DAG_COLORS } from "@/lib/dag/palette";
 import type { DataComparisonView } from "@/lib/model-asset/data-comparison";
 import { humanize } from "@/lib/model-asset/selection";
+import { measurementScale } from "@/lib/model-asset/value-scale";
 import {
   type Box,
   ChartFrame,
@@ -89,7 +90,7 @@ function ChipPreparedChart({
         {prepared
           .map(
             ({ indicator, profile }) =>
-              `${humanize(indicator.observation.name)} · ${profileSummary(profile)}`,
+              `${humanize(indicator.observation.name)} · ${profileSummary(profile, measurementScale(indicator.observation.measurement))}`,
           )
           .join("\n")}
       </title>

@@ -20,6 +20,7 @@ import {
 } from "@/lib/hooks/use-visuals";
 import { presentEntries } from "@/lib/model-accessors";
 import type { PathSeriesView } from "@/lib/model-asset/result-values";
+import type { ValueScale } from "@/lib/model-asset/value-scale";
 import { Hint } from "../scope-primitives";
 
 function ArmLegend({
@@ -233,10 +234,12 @@ export function ObservedProfile({
   modelSnapshot,
   id,
   profile,
+  scale,
 }: {
   readonly modelSnapshot: ModelSnapshot;
   readonly id: IndicatorId;
   readonly profile: IndicatorEmpiricalProfile;
+  readonly scale: ValueScale;
 }) {
   const history = useObservationHistory(modelSnapshot, id);
   return (
@@ -244,6 +247,7 @@ export function ObservedProfile({
       profile={profile}
       values={history.data?.values ?? []}
       label={history.data?.label ?? "Prepared values"}
+      scale={scale}
     />
   );
 }

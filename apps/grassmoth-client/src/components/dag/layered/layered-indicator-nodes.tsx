@@ -11,7 +11,7 @@ import type { FocusedParts, GraphFocus } from "@/lib/dag/selection";
 import type { DataComparisonView, DataVariableView } from "@/lib/model-asset/data-comparison";
 import type { PathSeriesView, SimulationPathsView } from "@/lib/model-asset/result-values";
 import { humanize } from "@/lib/model-asset/selection";
-import { formatSignificant } from "@/lib/utils/format";
+import { formatScaleValue, type ValueScale } from "@/lib/model-asset/value-scale";
 import { WarningMark } from "./layered-graph-marks";
 import { glyphControls, type SpecView } from "./layered-spec-glyphs";
 
@@ -45,11 +45,13 @@ function indicatorOpacity({
 
 function PreparedProfilePlot({
   profile,
+  scale,
   width,
   chartTop,
   chartHeight,
 }: {
   readonly profile: IndicatorEmpiricalProfile;
+  readonly scale: ValueScale;
   readonly width: number;
   readonly chartTop: number;
   readonly chartHeight: number;
@@ -78,15 +80,15 @@ function PreparedProfilePlot({
       <g fill={textColor} fontSize={7.5}>
         {domain[0] === domain[1] ? (
           <text x={width / 2} y={labelY} textAnchor="middle">
-            {formatSignificant(domain[0])}
+            {formatScaleValue(domain[0], scale)}
           </text>
         ) : (
           <>
             <text x={left} y={labelY}>
-              {formatSignificant(domain[0])}
+              {formatScaleValue(domain[0], scale)}
             </text>
             <text x={right} y={labelY} textAnchor="end">
-              {formatSignificant(domain[1])}
+              {formatScaleValue(domain[1], scale)}
             </text>
           </>
         )}
@@ -156,6 +158,7 @@ function IndicatorChartBody({
     return (
       <PreparedProfilePlot
         profile={profile}
+        scale={box.distribution.law.scale}
         width={box.width}
         chartTop={chartTop}
         chartHeight={box.chartHeight}
@@ -201,7 +204,7 @@ function indicatorTitle({
       : `${glyph.label} · data comparison`;
   }
   if (readings) return `${glyph.label} · saved simulation readings`;
-  if (profile) return `${glyph.label} · ${profileSummary(profile)}`;
+  if (profile) return `${glyph.label} · ${profileSummary(profile, glyph.law.scale)}`;
   return [glyph.label, glyph.law.family, glyph.law.label].join(" · ");
 }
 

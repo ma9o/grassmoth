@@ -1,7 +1,7 @@
 "use client";
 
 import type { IndicatorEmpiricalProfile } from "@grassmoth/api-types";
-import { formatSignificant } from "@/lib/utils/format";
+import { formatScaleValue, type ValueScale } from "@/lib/model-asset/value-scale";
 import { CHART_COLORS, cssColor } from "./chart-tokens";
 import { type Domain, extentOf, jitter, linearScale, padDomain } from "./plot-geometry";
 import { useChartSize } from "./use-chart-size";
@@ -98,13 +98,15 @@ export function ProfileMarks({
   );
 }
 
-export function profileSummary(profile: IndicatorEmpiricalProfile): string {
+export function profileSummary(profile: IndicatorEmpiricalProfile, scale: ValueScale): string {
   const parts = [`n ${profile.n_obs.toLocaleString()}`];
-  if (profile.q50 != null) parts.push(`median ${formatSignificant(profile.q50)}`);
+  if (profile.q50 != null) parts.push(`median ${formatScaleValue(profile.q50, scale)}`);
   if (profile.q25 != null && profile.q75 != null) {
-    parts.push(`quartiles ${formatSignificant(profile.q25)}–${formatSignificant(profile.q75)}`);
+    parts.push(
+      `quartiles ${formatScaleValue(profile.q25, scale)}–${formatScaleValue(profile.q75, scale)}`,
+    );
   }
-  if (profile.mean != null) parts.push(`mean ${formatSignificant(profile.mean)}`);
+  if (profile.mean != null) parts.push(`mean ${formatScaleValue(profile.mean, scale)}`);
   return parts.join(" · ");
 }
 
@@ -112,16 +114,18 @@ export function ProfileStrip({
   profile,
   values,
   label,
+  scale,
   height = 44,
 }: {
   readonly profile: IndicatorEmpiricalProfile;
   readonly values: readonly (number | null)[];
   readonly label: string;
+  readonly scale: ValueScale;
   readonly height?: number;
 }) {
   const [container, size] = useChartSize<HTMLDivElement>();
   const domain = profileDomain(profile, values);
-  const summary = profileSummary(profile);
+  const summary = profileSummary(profile, scale);
   return (
     <figure className="m-0 flex min-w-0 flex-col gap-1">
       <div
@@ -136,6 +140,7 @@ export function ProfileStrip({
             profile={profile}
             values={values}
             domain={domain}
+            scale={scale}
             width={size.width}
             height={height}
           />
@@ -150,12 +155,14 @@ function ProfileSvg({
   profile,
   values,
   domain,
+  scale,
   width,
   height,
 }: {
   readonly profile: IndicatorEmpiricalProfile;
   readonly values: readonly (number | null)[];
   readonly domain: Domain;
+  readonly scale: ValueScale;
   readonly width: number;
   readonly height: number;
 }) {
@@ -166,10 +173,10 @@ function ProfileSvg({
       <ProfileMarks profile={profile} values={values} x={x} top={0} height={height - 14} />
       <g fontSize={10} fill={cssColor(CHART_COLORS.axis)}>
         <text x={x(domain[0])} y={height - 2} textAnchor="start">
-          {formatSignificant(domain[0])}
+          {formatScaleValue(domain[0], scale)}
         </text>
         <text x={x(domain[1])} y={height - 2} textAnchor="end">
-          {formatSignificant(domain[1])}
+          {formatScaleValue(domain[1], scale)}
         </text>
       </g>
     </svg>

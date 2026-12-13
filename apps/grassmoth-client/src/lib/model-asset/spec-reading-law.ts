@@ -31,6 +31,7 @@ import {
   type StateShape,
 } from "./spec-state-law";
 import { isRetainedDistribution, median, usesRetainedLaw } from "./spec-trajectories";
+import { measurementScale } from "./value-scale";
 
 const scalar = (expr: Expression, inputs: ExpressionInputs) =>
   finiteValue(scalarValue(evaluateExpression(expr, inputs)));
@@ -339,6 +340,7 @@ function retainedReadingLawPlot(params: {
     family: likelihood ? readingFamily(likelihood.law, model, fixedCenter) : "Observation law",
     uses,
     retained: true,
+    scale: measurementScale(indicator.observation.measurement),
     shape: projectPlot(() => {
       if (!likelihood) throw new PlotUnavailable("No observation law assigned.");
       if (at.kind === "unavailable") throw new PlotUnavailable(at.reason);
@@ -383,6 +385,7 @@ export function readingLawPlot(
     family: likelihood ? readingFamily(likelihood.law, model, center) : "Observation law",
     uses,
     retained: false,
+    scale: measurementScale(indicator.observation.measurement),
     shape: projectPlot(() => {
       if (!likelihood) throw new PlotUnavailable("No observation law assigned.");
       if (at.kind === "unavailable") throw new PlotUnavailable(at.reason);

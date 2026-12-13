@@ -14,6 +14,7 @@ import {
 } from "./expression-evaluation";
 import { durationDays, type ModelDraws } from "./model-draws";
 import { median, usesRetainedLaw } from "./spec-trajectories";
+import { NUMERIC_SCALE, type ValueScale } from "./value-scale";
 
 export type Range = readonly [number, number];
 
@@ -57,6 +58,7 @@ export interface SpecLawPlot {
   readonly family: string;
   readonly uses: readonly CoefficientUse[];
   readonly retained: boolean;
+  readonly scale: ValueScale;
   readonly shape: PlotResult<StateShape>;
 }
 
@@ -210,6 +212,7 @@ export function stateLawPlot(
     family,
     uses,
     retained,
+    scale: NUMERIC_SCALE,
     shape: projectPlot(() => {
       if (!scale || (initial && !mean) || (student && !df)) {
         throw new PlotUnavailable("Incomplete state law.");

@@ -117,6 +117,7 @@ export function FunctionNode({
                 slice={slice}
                 width={box.width - 14}
                 height={FUNCTION_CHART_HEIGHT}
+                outputScale={glyph.outputScale}
                 reading={mechanism === null}
                 retained={glyph.retained}
               />

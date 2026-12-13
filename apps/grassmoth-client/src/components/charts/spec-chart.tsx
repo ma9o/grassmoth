@@ -1,7 +1,7 @@
 import type { ResponseAxis, ResponseSlice } from "@/lib/model-asset/spec-plots";
 import type { LawPoint, Range, SpecLawPlot } from "@/lib/model-asset/spec-state-law";
 import type { OutputSamples } from "@/lib/model-asset/spec-trajectories";
-import { formatSignificant } from "@/lib/utils/format";
+import { formatScaleValue, NUMERIC_SCALE, type ValueScale } from "@/lib/model-asset/value-scale";
 import { CHART_COLORS, cssColor } from "./chart-tokens";
 import { extentOf, jitter, linearScale, padDomain } from "./plot-geometry";
 import { LawMarks, ResponseMarks } from "./spec-marks";
@@ -14,33 +14,72 @@ const scale = (domain: Range, pixels: Range) =>
   linearScale(domain[0] === domain[1] ? padDomain(domain) : domain, pixels);
 type Coordinate = (value: number) => number;
 
+function truncateTick(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, Math.max(1, max - 1))}…` : value;
+}
+
 function AxisEnds({
   domain,
   pixels,
   y,
   size,
+  scale: valueScale = NUMERIC_SCALE,
+  maxChars,
 }: {
   readonly domain: Range;
   readonly pixels: Range;
   readonly y: number;
   readonly size: number;
+  readonly scale?: ValueScale;
+  readonly maxChars?: number;
 }) {
+  const format = (v: number) => {
+    const label = formatScaleValue(v, valueScale);
+    return maxChars === undefined ? label : truncateTick(label, maxChars);
+  };
   return (
     <g fill={text} fontSize={size}>
       {domain[0] === domain[1] ? (
         <text x={(pixels[0] + pixels[1]) / 2} y={y} textAnchor="middle">
-          {formatSignificant(domain[0])}
+          {format(domain[0])}
         </text>
       ) : (
         <>
           <text x={pixels[0]} y={y}>
-            {formatSignificant(domain[0])}
+            {format(domain[0])}
           </text>
           <text x={pixels[1]} y={y} textAnchor="end">
-            {formatSignificant(domain[1])}
+            {format(domain[1])}
           </text>
         </>
       )}
+    </g>
+  );
+}
+
+function LevelTicks({
+  labels,
+  x,
+  y,
+  size,
+  width,
+}: {
+  readonly labels: readonly string[];
+  readonly x: Coordinate;
+  readonly y: number;
+  readonly size: number;
+  readonly width: number;
+}) {
+  const stride = Math.max(1, Math.ceil(labels.length / 6));
+  const shown = labels.flatMap((label, index) => (index % stride === 0 ? [{ index, label }] : []));
+  const maxChars = Math.max(4, Math.floor(width / Math.max(1, shown.length) / (size * 0.62)));
+  return (
+    <g fill={text} fontSize={size}>
+      {shown.map(({ index, label }) => (
+        <text key={index} x={x(index)} y={y} textAnchor="middle">
+          {truncateTick(label, maxChars)}
+        </text>
+      ))}
     </g>
   );
 }
@@ -107,16 +146,30 @@ export function SpecLawChart({
               retained={retained}
             />
           </g>
-          <AxisEnds
-            domain={
-              shape.value.binWidth === undefined
-                ? shape.value.domain
-                : [shape.value.domain[0] + 0.5, shape.value.domain[1] - 0.5]
-            }
-            pixels={pixels}
-            y={height - 1}
-            size={size}
-          />
+          {detail && law.scale.kind === "levels" && shape.value.binWidth === 1 ? (
+            <LevelTicks
+              labels={law.scale.labels}
+              x={scale(shape.value.domain, pixels)}
+              y={height - 1}
+              size={size}
+              width={pixels[1] - pixels[0]}
+            />
+          ) : (
+            <AxisEnds
+              domain={
+                shape.value.binWidth === undefined
+                  ? shape.value.domain
+                  : [shape.value.domain[0] + 0.5, shape.value.domain[1] - 0.5]
+              }
+              pixels={pixels}
+              y={height - 1}
+              size={size}
+              scale={law.scale}
+              {...(law.scale.kind === "levels"
+                ? { maxChars: Math.max(4, Math.floor((pixels[1] - pixels[0]) / (size * 1.4))) }
+                : {})}
+            />
+          )}
         </>
       )}
     </svg>
@@ -129,6 +182,7 @@ function OutputAxis({
   pixels,
   values,
   font,
+  labels,
   retained = false,
 }: {
   readonly limits: Range;
@@ -136,6 +190,7 @@ function OutputAxis({
   readonly pixels: Range;
   readonly values: readonly number[];
   readonly font: number;
+  readonly labels: readonly [string, string];
   readonly retained?: boolean;
 }) {
   const [left, right] = pixels;
@@ -144,11 +199,11 @@ function OutputAxis({
     <>
       <g aria-label="Output range" fontSize={font} fill={text} textAnchor="end">
         <text x={left - 5} y={Math.max(font, y(limits[1]) + 3)}>
-          {formatSignificant(limits[1])}
+          {labels[1]}
         </text>
         {limits[0] !== limits[1] && (
           <text x={left - 5} y={y(limits[0]) - 2}>
-            {formatSignificant(limits[0])}
+            {labels[0]}
           </text>
         )}
       </g>
@@ -210,6 +265,7 @@ export function ResponseChart({
   slice,
   width,
   height,
+  outputScale,
   detail = false,
   output,
   reading = false,
@@ -218,6 +274,7 @@ export function ResponseChart({
   readonly slice: ResponseSlice;
   readonly width: number;
   readonly height: number;
+  readonly outputScale: ValueScale;
   readonly detail?: boolean;
   readonly output?: OutputSamples | undefined;
   readonly reading?: boolean;
@@ -242,7 +299,10 @@ export function ResponseChart({
     ...points.flatMap((p) => [p.value, p.min, p.max]),
     ...values,
   ]) ?? [0, 0];
-  const left = Math.max(...limits.map((v) => formatSignificant(v).length)) * font * 0.62 + 7;
+  const maxLabel = detail ? 14 : 7;
+  const formatOutput = (v: number) => truncateTick(formatScaleValue(v, outputScale), maxLabel);
+  const outputLabels = [formatOutput(limits[0]), formatOutput(limits[1])] as const;
+  const left = Math.max(...outputLabels.map((label) => label.length)) * font * 0.62 + 7;
   const right = width - (detail ? 32 : 3);
   const pixels: Range = [left, right];
   const domain = axis?.domain ?? [0, 1];
@@ -267,6 +327,7 @@ export function ResponseChart({
         pixels={pixels}
         values={values}
         font={font}
+        labels={outputLabels}
         retained={retained}
       />
       {detail && axis && (
@@ -276,7 +337,7 @@ export function ResponseChart({
         <AxisEnds domain={domain} pixels={pixels} y={height - 1} size={font} />
       ) : (
         <text x={left} y={height - 1} fontSize={font} fill={text}>
-          No state input · {formatSignificant(points[0]?.value ?? 0)}
+          No state input · {formatScaleValue(points[0]?.value ?? 0, outputScale)}
         </text>
       )}
     </svg>

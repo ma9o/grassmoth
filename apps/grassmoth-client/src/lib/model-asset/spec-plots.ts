@@ -44,6 +44,7 @@ import {
   type StateTrajectory,
   usesRetainedLaw,
 } from "./spec-trajectories";
+import { NUMERIC_SCALE, type ValueScale } from "./value-scale";
 
 export interface ResponseAxis {
   readonly id: ConstructId;
@@ -77,6 +78,7 @@ export type SpecGlyph = GlyphOwner &
         readonly kind: "response";
         readonly slices: readonly ResponseSlice[];
         readonly units: string;
+        readonly outputScale: ValueScale;
       }
   );
 
@@ -321,6 +323,7 @@ export function modelSpecPlots(model: DynamicalModelSpec): SpecPlots {
       construct: target,
       label: mechanismName(mechanism.id),
       units: `${humanize(model.constructs[target]?.name ?? target)} per day`,
+      outputScale: NUMERIC_SCALE,
       uses: coefficientUses(expressions),
       output: mechanismOutputSamples(mechanism, target, model, draws),
       retained,
@@ -359,6 +362,7 @@ export function modelSpecPlots(model: DynamicalModelSpec): SpecPlots {
       output: expectedReadingSamples(indicator, model, draws, args.expected),
       retained: responseRetained,
       units: readingUnits(indicator),
+      outputScale: law.scale,
       slices: buildSlices(context, args.response, args.expected, {
         retained: responseRetained,
         indicator,
