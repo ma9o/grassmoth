@@ -49,14 +49,14 @@ export function Section({
     <section
       aria-label={title}
       data-wide={wide || undefined}
-      className="flex min-w-0 flex-none flex-col gap-2 rounded-lg border border-border/80 bg-card px-3 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+      className="flex min-w-0 flex-none flex-col gap-1.5"
     >
-      <div className="flex flex-none items-center justify-between gap-2 border-b border-border/55 pb-1.5">
-        <span className="text-[11.5px] font-semibold tracking-[-0.01em] text-foreground">
+      <div className="flex flex-none items-center justify-between gap-2 border-b border-border/50 pb-1">
+        <span className="text-[11px] font-semibold tracking-[-0.01em] text-foreground">
           {title}
         </span>
       </div>
-      <div className="workbench-scroll flex min-h-0 flex-col gap-2 pb-0.5 text-[11.5px]">
+      <div className="workbench-scroll flex min-h-0 flex-col gap-1.5 pb-0.5 text-[11.5px]">
         {children}
       </div>
     </section>

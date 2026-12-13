@@ -1,22 +1,54 @@
+import type { ConstructSpec, IndicatorSpec } from "@grassmoth/api-types";
 import { ChartFigure } from "@/components/charts/chart-figure";
-import { CHART_COLORS } from "@/components/charts/chart-tokens";
+import { CHART_COLORS, cssColor } from "@/components/charts/chart-tokens";
 import { DrawsChart } from "@/components/charts/draws-chart";
 import { extentOf } from "@/components/charts/plot-geometry";
 import { ResponseChart, SpecLawChart } from "@/components/charts/spec-chart";
 import { coefficientUses } from "@/lib/model-accessors";
+import { ownLawUses } from "@/lib/model-asset/laws";
 import type { ScopeContext } from "@/lib/model-asset/scope";
 import type { EntitySelection } from "@/lib/model-asset/selection";
 import {
   glyphKey,
   plotsForSelection,
-  type ResponseAxis,
   type SpecGlyph,
   type SpecPlots,
 } from "@/lib/model-asset/spec-plots";
 import type { StateTrajectory } from "@/lib/model-asset/spec-trajectories";
-import { levelCodebook } from "@/lib/model-asset/value-scale";
-import { Hint, Section } from "../scope-primitives";
+import { formatScaleValue, levelCodebook } from "@/lib/model-asset/value-scale";
+import { Hint, KeyValue, Section } from "../scope-primitives";
 import { ParameterLawSections } from "./law-sections";
+
+type DistributionGlyph = Extract<SpecGlyph, { kind: "distribution" }>;
+type ResponseGlyph = Extract<SpecGlyph, { kind: "response" }>;
+
+function EnvelopeLegend({ retained }: { readonly retained: boolean }) {
+  const ink = cssColor(retained ? CHART_COLORS.posterior : CHART_COLORS.prior);
+  return (
+    <div className="flex items-center gap-3 text-[10px] text-muted-foreground">
+      <span className="inline-flex items-center gap-1.5">
+        <svg width={14} height={6} aria-hidden="true">
+          <line x1={0} x2={14} y1={3} y2={3} stroke={ink} strokeWidth={1.75} />
+        </svg>
+        {retained ? "posterior median" : "prior median"}
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <svg width={14} height={6} aria-hidden="true">
+          <line
+            x1={0}
+            x2={14}
+            y1={3}
+            y2={3}
+            stroke={ink}
+            strokeWidth={1.25}
+            strokeDasharray="3 1.5"
+          />
+        </svg>
+        draws
+      </span>
+    </div>
+  );
+}
 
 function TrajectorySection({ trajectory }: { readonly trajectory: StateTrajectory }) {
   const title =
@@ -35,7 +67,6 @@ function TrajectorySection({ trajectory }: { readonly trajectory: StateTrajector
       <ChartFigure
         title={trajectory.retained ? "Saved posterior draws" : "Authored schedule"}
         height={150}
-        note={trajectory.note}
         {...(span ? { timeline: { domain: span, origin } } : {})}
       >
         {(view) => (
@@ -65,93 +96,123 @@ function TrajectorySection({ trajectory }: { readonly trajectory: StateTrajector
   );
 }
 
-function distributionShapeHint(glyph: Extract<SpecGlyph, { kind: "distribution" }>): string | null {
-  if (glyph.law.shape.kind !== "plot") return null;
-  const { curve, binWidth, atoms } = glyph.law.shape.value;
-  const isIndicator = glyph.selection.kind === "indicator";
-  if (curve.length === 0 && atoms !== null) {
-    if (atoms[0] !== atoms[1]) {
-      return isIndicator
-        ? "Point mass in reading units; the dashed box spans its range across aligned parameter draws."
-        : "Point mass on its value axis; the dashed box spans its range across aligned parameter draws.";
-    }
-    return isIndicator ? "Point mass in reading units." : "Point mass on its value axis.";
-  }
-  if (binWidth !== undefined) {
-    return "The horizontal axis is in reading units. Bars share a probability scale.";
-  }
-  return isIndicator
-    ? "The horizontal axis is in reading units. Each density curve is scaled to its own peak height so widths can be compared."
-    : "Conditional law on its value axis. Each bell is scaled to its own peak.";
-}
-
-function hasDistributionEnvelope(glyph: Extract<SpecGlyph, { kind: "distribution" }>): boolean {
+function hasDistributionEnvelope(glyph: DistributionGlyph): boolean {
   if (glyph.uses.length > 0) return true;
   if (!glyph.retained || glyph.law.shape.kind !== "plot") return false;
   const { curve, atoms } = glyph.law.shape.value;
   return curve.some((point) => point.max > point.min) || (atoms !== null && atoms[0] !== atoms[1]);
 }
 
-function axisHint(axis: ResponseAxis): string {
-  if (axis.law) return `${axis.label} · initial law`;
-  if (axis.given.length > 0) return `${axis.label} · first-day input on the schedule range`;
-  return `${axis.label} · saved trajectory range`;
+function fixedPointValue(glyph: DistributionGlyph): number | null {
+  if (glyph.law.shape.kind !== "plot") return null;
+  const { curve, atoms } = glyph.law.shape.value;
+  return curve.length === 0 && atoms !== null && atoms[0] === atoms[1] ? atoms[0] : null;
 }
 
-function DistributionGlyphSection({
-  glyph,
-}: {
-  readonly glyph: Extract<SpecGlyph, { kind: "distribution" }>;
-}) {
-  const shapeHint = distributionShapeHint(glyph);
-  const codebook = levelCodebook(glyph.law.scale);
+function fixedStateRows(glyphs: readonly DistributionGlyph[]) {
+  const rows: (readonly [string, string])[] = [];
+  for (const glyph of glyphs) {
+    const value = fixedPointValue(glyph);
+    if (value === null) return null;
+    const label = glyph.label === "Initial law" ? "Initial" : glyph.label;
+    rows.push([label, `${formatScaleValue(value, glyph.law.scale)} (deterministic)`]);
+  }
+  return rows;
+}
+
+function StateLawsSection({ glyphs }: { readonly glyphs: readonly DistributionGlyph[] }) {
+  if (glyphs.length === 0) return null;
+  const fixedRows = fixedStateRows(glyphs);
+  if (fixedRows) {
+    return (
+      <Section title="State laws">
+        <KeyValue rows={fixedRows} />
+      </Section>
+    );
+  }
+  const hasEnvelope = glyphs.some((glyph) => hasDistributionEnvelope(glyph));
+  const retainedEnvelope = glyphs.some((glyph) => hasDistributionEnvelope(glyph) && glyph.retained);
+  const paired = glyphs.length > 1;
   return (
-    <Section title={glyph.label} wide>
-      <SpecLawChart
-        law={glyph.law}
-        width={330}
-        height={112}
-        detail
-        showLabel={glyph.law.label !== glyph.label}
-        retained={glyph.retained}
-      />
-      {codebook && <Hint>{codebook}</Hint>}
-      {shapeHint && <Hint>{shapeHint}</Hint>}
-      {hasDistributionEnvelope(glyph) && (
-        <Hint>
-          {glyph.retained
-            ? "The fill is the pointwise median across aligned posterior draws. The outline spans all conditional laws."
-            : "The fill uses the authored prior medians. The outline spans the conditional laws across aligned parameter draws."}
-        </Hint>
-      )}
+    <Section title="State laws" wide>
+      <div className={paired ? "grid grid-cols-2 gap-2.5" : undefined}>
+        {glyphs.map((glyph) => (
+          <SpecLawChart
+            key={glyph.label}
+            law={glyph.law}
+            width={paired ? 148 : 306}
+            height={paired ? 96 : 112}
+            detail
+            showLabel
+            retained={glyph.retained}
+          />
+        ))}
+      </div>
+      {hasEnvelope && <EnvelopeLegend retained={retainedEnvelope} />}
     </Section>
   );
 }
 
-function ResponseGlyphSection({
-  glyph,
-}: {
-  readonly glyph: Extract<SpecGlyph, { kind: "response" }>;
-}) {
+function DistributionGlyphSection({ glyph }: { readonly glyph: DistributionGlyph }) {
+  const codebook = levelCodebook(glyph.law.scale);
+  const title = glyph.selection.kind === "indicator" ? "Conditional law" : glyph.label;
+  return (
+    <Section title={title} wide>
+      <SpecLawChart
+        law={glyph.law}
+        width={306}
+        height={112}
+        detail
+        showLabel={glyph.law.label !== title}
+        retained={glyph.retained}
+      />
+      {codebook && <Hint>{codebook}</Hint>}
+      {hasDistributionEnvelope(glyph) && <EnvelopeLegend retained={glyph.retained} />}
+    </Section>
+  );
+}
+
+function constantResponseValue(glyph: ResponseGlyph): string | null {
+  if (glyph.uses.length > 0 || glyph.slices.length !== 1) return null;
+  const slice = glyph.slices[0];
+  if (slice?.input !== null || slice.plot.kind !== "plot" || slice.plot.value.points.length !== 1) {
+    return null;
+  }
+  const point = slice.plot.value.points[0];
+  return point === undefined ? null : formatScaleValue(point.value, glyph.outputScale);
+}
+
+function outputTimeBadge(note: string): string | null {
+  const match = /^At ([^.]+)\./u.exec(note);
+  return match?.[1] ?? null;
+}
+
+function ResponseGlyphSection({ glyph }: { readonly glyph: ResponseGlyph }) {
+  const constantValue = constantResponseValue(glyph);
+  if (constantValue !== null) {
+    return (
+      <Section title="Output">
+        <KeyValue rows={[["Constant", `${constantValue} · ${glyph.units}`]]} />
+      </Section>
+    );
+  }
   const several = glyph.slices.length > 1;
   const reading = glyph.selection.kind === "indicator";
-  const singlePoint = glyph.slices.every(
-    (slice) => slice.plot.kind === "plot" && slice.plot.value.points.length === 1,
-  );
   const codebook = levelCodebook(glyph.outputScale);
+  const outputDate = glyph.output?.kind === "samples" ? outputTimeBadge(glyph.output.note) : null;
   return (
     <Section title={reading ? "Expected reading" : glyph.label} wide>
       {glyph.slices.map((slice) => {
         const axis = slice.plot.kind === "plot" ? slice.plot.value.axis : null;
         return (
           <div key={slice.input ?? "constant"} className="space-y-1">
-            <p>
+            <p className="m-0 text-[11px] text-muted-foreground">
               {glyph.units}
               {axis && ` vs. ${axis.label}`}
             </p>
             <ResponseChart
               slice={slice}
-              width={330}
+              width={306}
               height={132}
               outputScale={glyph.outputScale}
               output={glyph.output}
@@ -159,35 +220,16 @@ function ResponseGlyphSection({
               reading={reading}
               retained={glyph.retained}
             />
-            {axis && <Hint>{axisHint(axis)}</Hint>}
           </div>
         );
       })}
+      {outputDate && (
+        <Hint>
+          {outputDate} · {glyph.units}
+        </Hint>
+      )}
       {codebook && <Hint>{codebook}</Hint>}
-      {reading && (
-        <Hint>
-          {singlePoint
-            ? "The point shows the expected reading at the fixed initial state."
-            : "The line shows the expected reading as the state changes."}
-        </Hint>
-      )}
-      {(glyph.uses.length > 0 || several) && (
-        <Hint>
-          {glyph.retained ? (
-            "The solid line is the pointwise median across aligned posterior draws. Outlines trace the outside of all curves."
-          ) : (
-            <>
-              The solid line uses the authored prior medians. Outlines trace the outside of the
-              aligned curves.
-              {several &&
-                " The reference holds other states at their initial centres. Each outlined curve holds them at its own first-day values."}
-            </>
-          )}
-        </Hint>
-      )}
-      {glyph.output?.kind === "samples" && (
-        <Hint>Dots at right show the first-day outputs. {glyph.output.note}</Hint>
-      )}
+      {(glyph.uses.length > 0 || several) && <EnvelopeLegend retained={glyph.retained} />}
       {glyph.output?.kind === "unavailable" && <Hint>{glyph.output.reason}</Hint>}
     </Section>
   );
@@ -196,6 +238,16 @@ function ResponseGlyphSection({
 function GlyphSection({ glyph }: { readonly glyph: SpecGlyph }) {
   if (glyph.kind === "distribution") return <DistributionGlyphSection glyph={glyph} />;
   return <ResponseGlyphSection glyph={glyph} />;
+}
+
+function specParameterUses(
+  construct: ConstructSpec | undefined,
+  indicator: IndicatorSpec | undefined,
+  glyphs: readonly SpecGlyph[],
+) {
+  if (construct) return coefficientUses(construct.coefficients);
+  if (indicator) return ownLawUses(indicator);
+  return glyphs.flatMap((glyph) => glyph.uses);
 }
 
 export function SpecSections({
@@ -208,20 +260,24 @@ export function SpecSections({
   readonly plots: SpecPlots;
 }) {
   const glyphs = plotsForSelection(plots, selection);
+  const hasGlyph = selection.kind !== "indicator" && selection.glyph !== undefined;
   const construct =
-    selection.kind === "construct" && !selection.glyph
+    selection.kind === "construct" && !hasGlyph
       ? context.entities.constructById.get(selection.id)
       : undefined;
+  const indicator =
+    selection.kind === "indicator" ? context.entities.indicatorById.get(selection.id) : undefined;
   const trajectory = construct ? plots.trajectories.get(construct.id) : undefined;
-  const uses = construct
-    ? coefficientUses(construct.coefficients)
-    : glyphs.flatMap((glyph) => glyph.uses);
+  const uses = specParameterUses(construct, indicator, glyphs);
+  const stateGlyphs = construct ? glyphs.filter((glyph) => glyph.kind === "distribution") : [];
+  const restGlyphs = construct ? glyphs.filter((glyph) => glyph.kind !== "distribution") : glyphs;
   return (
     <>
       {trajectory && <TrajectorySection trajectory={trajectory} />}
-      {glyphs.map((glyph) => (
+      {stateGlyphs.length > 0 && <StateLawsSection glyphs={stateGlyphs} />}
+      {restGlyphs.map((glyph) => (
         <GlyphSection
-          key={glyph.kind === "distribution" ? glyph.label : glyphKey(glyph.selection)}
+          key={`${glyph.kind}:${glyph.label}:${glyphKey(glyph.selection)}`}
           glyph={glyph}
         />
       ))}

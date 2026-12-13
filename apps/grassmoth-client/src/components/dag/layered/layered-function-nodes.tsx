@@ -5,16 +5,16 @@ import type { FocusedParts, GraphFocus } from "@/lib/dag/selection";
 import type { FunctionBox, SpecLink } from "@/lib/dag/spec-layout";
 import type { EntitySelection } from "@/lib/model-asset/selection";
 import { glyphKey } from "@/lib/model-asset/spec-plots";
+import { formatScaleValue } from "@/lib/model-asset/value-scale";
 import { DagEdge } from "../core/dag-edge";
 import { graphButton, WarningMark } from "./layered-graph-marks";
 import { glyphControls, type SpecView } from "./layered-spec-glyphs";
 
-function functionNodeLit(box: FunctionBox, focused: FocusedParts): boolean {
-  if (box.mechanism) return focused.mechanisms.has(box.mechanism);
-  if (box.glyph.selection.kind === "indicator") {
-    return focused.indicators.has(box.glyph.selection.id);
-  }
-  return focused.constructs.has(box.glyph.construct);
+function compactValue(glyph: FunctionBox["glyph"]): string | null {
+  const slice = glyph.slices[0];
+  if (slice?.plot.kind !== "plot") return null;
+  const firstPoint = slice.plot.value.points[0];
+  return firstPoint === undefined ? null : formatScaleValue(firstPoint.value, glyph.outputScale);
 }
 
 function functionNodeOpacity(
@@ -28,72 +28,61 @@ function functionNodeOpacity(
   return receded ? 0.52 : 1;
 }
 
-export function FunctionNode({
+function FunctionBody({
   box,
-  spec,
-  focused,
-  onFocus,
+  value,
   failures,
-  receded = false,
 }: {
   readonly box: FunctionBox;
-  readonly spec: SpecView;
-  readonly focused: FocusedParts | null;
-  readonly onFocus: (focus: GraphFocus | null) => void;
+  readonly value: string | null;
   readonly failures: readonly string[];
-  readonly receded?: boolean;
 }) {
-  const { glyph, mechanism } = box;
-  const controls = glyphControls(spec, glyph);
-  const selected = controls["aria-pressed"];
+  const { glyph } = box;
+  if (box.compact) {
+    const firstLineY = (box.height - (box.name.length - 1) * 14) / 2 + 4;
+    return (
+      <>
+        {box.name.map((line, i) => (
+          <text
+            // eslint-disable-next-line react/no-array-index-key -- A position identifies a line in this wrapped name.
+            key={i}
+            x={10}
+            y={firstLineY + 14 * i}
+            fontSize={11.5}
+            fontWeight={600}
+            fill={DAG_COLORS.ink}
+          >
+            {line}
+          </text>
+        ))}
+        {value !== null && (
+          <text
+            x={box.width - (failures.length > 0 ? 20 : 10)}
+            y={box.height / 2 + 4}
+            textAnchor="end"
+            fontSize={11}
+            fontWeight={600}
+            fontFamily="var(--font-mono), ui-monospace, monospace"
+            fill={DAG_COLORS.slate}
+          >
+            {value}
+          </text>
+        )}
+      </>
+    );
+  }
   const several = glyph.slices.length > 1;
-  const lit = focused !== null && functionNodeLit(box, focused);
-  const focus: GraphFocus = mechanism ? { kind: "mechanism", id: mechanism } : glyph.selection;
-  const hover = (active: boolean) => onFocus(active ? focus : null);
   return (
-    <g
-      {...controls}
-      onPointerEnter={() => hover(true)}
-      onPointerLeave={() => hover(false)}
-      onFocus={() => hover(true)}
-      onBlur={() => hover(false)}
-      data-mechanism-id={mechanism ?? undefined}
-      data-function-id={box.id}
-      data-indicator-arrow={mechanism ? undefined : glyph.selection.id}
-      transform={`translate(${box.x},${box.y})`}
-      opacity={functionNodeOpacity(focused, lit, receded, selected)}
-      aria-label={mechanism ? `Mechanism ${glyph.label}` : `Expected reading for ${glyph.label}`}
-    >
-      <title>{`${glyph.label} · ${glyph.units}`}</title>
-      <rect
-        width={box.width}
-        height={box.height}
-        rx={6}
-        fill={DAG_COLORS.col}
-        stroke={selected ? "var(--primary)" : DAG_COLORS.line2}
-        strokeWidth={selected ? 1.9 : 1}
-        strokeDasharray={mechanism === null && !selected ? "3 2.5" : undefined}
-      />
-      {mechanism !== null && (
-        <rect
-          x={0.5}
-          y={4}
-          width={2.5}
-          height={box.height - 8}
-          rx={1.25}
-          fill={selected ? "var(--primary)" : DAG_COLORS.slate}
-          fillOpacity={selected ? 0.9 : 0.45}
-        />
-      )}
+    <>
       {box.name.map((line, i) => (
         <text
           // eslint-disable-next-line react/no-array-index-key -- A position identifies a line in this wrapped name.
           key={i}
-          x={mechanism === null ? 8 : 10}
+          x={10}
           y={15 + 14 * i}
           fontSize={11.5}
           fontWeight={600}
-          fill={mechanism === null ? DAG_COLORS.slate : DAG_COLORS.ink}
+          fill={DAG_COLORS.ink}
         >
           {line}
         </text>
@@ -118,13 +107,74 @@ export function FunctionNode({
                 width={box.width - 14}
                 height={FUNCTION_CHART_HEIGHT}
                 outputScale={glyph.outputScale}
-                reading={mechanism === null}
                 retained={glyph.retained}
               />
             </foreignObject>
           </g>
         );
       })}
+    </>
+  );
+}
+
+export function FunctionNode({
+  box,
+  spec,
+  focused,
+  onFocus,
+  failures,
+  receded = false,
+}: {
+  readonly box: FunctionBox;
+  readonly spec: SpecView;
+  readonly focused: FocusedParts | null;
+  readonly onFocus: (focus: GraphFocus | null) => void;
+  readonly failures: readonly string[];
+  readonly receded?: boolean;
+}) {
+  const { glyph, mechanism } = box;
+  const controls = glyphControls(spec, glyph);
+  const selected = controls["aria-pressed"];
+  const lit = focused?.mechanisms.has(mechanism) ?? false;
+  const focus: GraphFocus = { kind: "mechanism", id: mechanism };
+  const hover = (active: boolean) => onFocus(active ? focus : null);
+  const value = box.compact ? compactValue(glyph) : null;
+  const title =
+    value === null
+      ? `${glyph.label} · ${glyph.units}`
+      : `${glyph.label} = ${value} · ${glyph.units}`;
+  return (
+    <g
+      {...controls}
+      onPointerEnter={() => hover(true)}
+      onPointerLeave={() => hover(false)}
+      onFocus={() => hover(true)}
+      onBlur={() => hover(false)}
+      data-mechanism-id={mechanism}
+      data-function-id={box.id}
+      transform={`translate(${box.x},${box.y})`}
+      opacity={functionNodeOpacity(focused, lit, receded, selected)}
+      aria-label={`Mechanism ${glyph.label}`}
+    >
+      <title>{title}</title>
+      <rect
+        width={box.width}
+        height={box.height}
+        rx={6}
+        fill={DAG_COLORS.col}
+        stroke={selected ? "var(--primary)" : DAG_COLORS.line2}
+        strokeWidth={selected ? 1.9 : 1}
+      />
+      <rect
+        x={0.5}
+        y={4}
+        width={2.5}
+        height={box.height - 8}
+        rx={1.25}
+        fill={selected ? "var(--primary)" : DAG_COLORS.slate}
+        fillOpacity={selected ? 0.9 : 0.45}
+      />
+      <FunctionBody box={box} value={value} failures={failures} />
       <WarningMark x={box.width - 15} y={3} failures={failures} />
     </g>
   );

@@ -62,10 +62,7 @@ export function FitDetails({ context }: { readonly context: ScopeContext }) {
       )}
       {weights && lowestWeightStages && (
         <Section title="Particle weights">
-          <Hint>
-            {humanize(weights.phase)} · up to eight stages with the lowest mean particle ESS
-            fraction. This measures weight concentration, not MCMC effective sample size.
-          </Hint>
+          <Hint>{humanize(weights.phase)} · lowest 8 stages by particle ESS fraction</Hint>
           <KeyValue
             rows={lowestWeightStages.map((stage) => [
               stage.label,
@@ -80,9 +77,6 @@ export function FitDetails({ context }: { readonly context: ScopeContext }) {
       )}
       {(gibbs ?? plot?.final_latent_delta) && (
         <Section title="Latent mixing" wide>
-          <Hint>
-            Movement telemetry complements the latent R-hat and ESS reported for each construct.
-          </Hint>
           <KeyValue
             rows={[
               ["Latent moves accepted", gibbs?.latent_update_fraction],

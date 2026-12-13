@@ -19,12 +19,7 @@ import { EdgeScope } from "./scopes/edge-scope";
 import { ModelComparisonDetails } from "./scopes/edit-details";
 import { FitDetails } from "./scopes/fit-details";
 import { IndicatorScope } from "./scopes/indicator-scope";
-import {
-  PrunedEntities,
-  QuestionChecks,
-  QuestionDetails,
-  SpecificationChecks,
-} from "./scopes/question-details";
+import { ModelChecks, PrunedEntities, QuestionDetails } from "./scopes/question-details";
 import { Reasoning } from "./scopes/reasoning";
 import { SpecSections } from "./scopes/spec-sections";
 import { SimulationEvidence } from "./simulation-evidence";
@@ -62,19 +57,13 @@ function ModelScope({
       {context.modelSnapshot.dynamical_model_spec && (
         <QuestionDetails context={context} model={context.modelSnapshot.dynamical_model_spec} />
       )}
-      <QuestionChecks context={context} />
-      <SpecificationChecks context={context} />
+      <ModelChecks context={context} />
       <PrunedEntities context={context} />
       {identification && (
         <Section title="Identification" wide>
           {Object.keys(identification.treatments).length === 0 && (
             <Hint>No treatment findings recorded.</Hint>
           )}
-          {context.entities.constructs
-            .filter((construct) => construct.id === identification.outcome)
-            .map((construct) => (
-              <Hint key={construct.id}>Outcome: {humanize(construct.name)}</Hint>
-            ))}
           {context.entities.constructs.flatMap((construct) => {
             const finding = identification.treatments[construct.id];
             return finding
@@ -108,29 +97,24 @@ function ModelScope({
   );
 }
 
-/** Links and reasoning for the selected mechanism or reading function. */
+function hasSelectedGlyph(selection: EntitySelection | null): boolean {
+  return selection !== null && selection.kind !== "indicator" && selection.glyph !== undefined;
+}
+
+/** Reasoning for a selected edge mechanism when the edge carries text. */
 function FunctionDetails({
   selection,
-  entity,
   context,
 }: {
   readonly selection: EntitySelection;
-  readonly entity: EntityPresentation;
   readonly context: ScopeContext;
 }) {
-  if (selection.kind === "edge") {
-    const edge = context.entities.edgeById.get(selection.id);
-    return (
-      edge && (
-        <Section title="Relationship">
-          <Reasoning value={edge.reasoning} />
-        </Section>
-      )
-    );
-  }
+  if (selection.kind !== "edge") return null;
+  const edge = context.entities.edgeById.get(selection.id);
+  if (!edge || edge.reasoning.text.trim().length === 0) return null;
   return (
-    <Section title={selection.kind === "indicator" ? "Measurement" : "Defined on"}>
-      <OwnerLink onClick={() => context.select(entity.selection)}>{entity.label}</OwnerLink>
+    <Section title="Relationship">
+      <Reasoning value={edge.reasoning} />
     </Section>
   );
 }
@@ -156,16 +140,15 @@ function DetailsContent({
       </p>
     );
   }
-  if (context.dataDiff && !selection?.glyph) {
+  const hasGlyph = hasSelectedGlyph(selection);
+  if (context.dataDiff && !hasGlyph) {
     return (
       <DataComparisonEvidence context={context} report={context.dataDiff} selection={selection} />
     );
   }
   if (!selection) return <ModelScope context={context} tick={tick} />;
   if (!entity) return <Hint>This {selection.kind} is absent from this revision.</Hint>;
-  if (selection.glyph) {
-    return <FunctionDetails selection={selection} entity={entity} context={context} />;
-  }
+  if (hasGlyph) return <FunctionDetails selection={selection} context={context} />;
   if (selection.kind === "construct") return <ConstructScope context={context} id={selection.id} />;
   if (selection.kind === "edge") return <EdgeScope context={context} id={selection.id} />;
   return <IndicatorScope context={context} id={selection.id} />;
@@ -177,8 +160,59 @@ function detailsTitle(
 ) {
   if (!selection) return "Model state";
   if (!owner) return "Absent entity";
-  if (selection.glyph === "response") return `Expected reading for ${owner.label}`;
-  return selection.glyph ? mechanismName(selection.glyph) : owner.label;
+  if (selection.kind !== "indicator" && selection.glyph !== undefined) {
+    return mechanismName(selection.glyph);
+  }
+  return owner.label;
+}
+
+function DetailsHeader({
+  selection,
+  entity,
+  onSelect,
+}: {
+  readonly selection: EntitySelection | null;
+  readonly entity: EntityPresentation | null | undefined;
+  readonly onSelect: (selection: EntitySelection | null) => void;
+}) {
+  const hasGlyph = hasSelectedGlyph(selection);
+  const ownerLink = entity && selection?.kind === "construct" && hasGlyph ? entity : undefined;
+  const showContext =
+    entity != null && (entity.relationships.length > 0 || ownerLink !== undefined);
+  return (
+    <div className="flex min-h-9 flex-none items-center gap-2 border-b border-border/80 bg-surface-subtle/80 px-3.5 py-1 text-xs">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+        <h2 className="truncate text-[12.5px] font-semibold tracking-[-0.01em] text-foreground">
+          {detailsTitle(selection, entity)}
+        </h2>
+        {showContext && (
+          <>
+            <span aria-hidden="true" className="text-muted-foreground/55">
+              ·
+            </span>
+            <DefinitionContext
+              entity={entity}
+              {...(ownerLink ? { ownerLink } : {})}
+              onSelect={onSelect}
+            />
+          </>
+        )}
+      </div>
+      {selection && (
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Show model state"
+          onClick={() => onSelect(null)}
+          className="text-muted-foreground hover:text-foreground"
+        >
+          <X className="size-3.5" aria-hidden="true" />
+        </Button>
+      )}
+      <PaneToggle title="model state" />
+    </div>
+  );
 }
 
 /**
@@ -187,55 +221,41 @@ function detailsTitle(
  * column flexbox keeps the width of one. The equations take the width that leaves.
  */
 const SCOPE =
-  "workbench-scroll flex min-h-0 flex-1 flex-row flex-wrap content-start items-start gap-x-2.5 gap-y-3 overflow-x-auto pb-1.5 [writing-mode:vertical-lr] [&>*]:[writing-mode:horizontal-tb] [&>section]:max-h-full [&>section]:w-[260px] [&>section[data-wide]]:w-[356px] [&>section>div:last-child]:overflow-auto";
+  "workbench-scroll flex min-h-0 flex-1 flex-row flex-wrap content-start items-start gap-x-5 gap-y-3 overflow-x-auto pb-1.5 [writing-mode:vertical-lr] [&>*]:[writing-mode:horizontal-tb] [&>section]:max-h-full [&>section]:w-[234px] [&>section[data-wide]]:w-[306px] [&>section>div:last-child]:overflow-auto";
 
 function ScopeLegendBar({
-  step,
   hasDataDiff,
   hasSelection,
 }: {
-  readonly step: string | null;
   readonly hasDataDiff: boolean;
   readonly hasSelection: boolean;
 }) {
-  if (hasSelection) return null;
-  if (hasDataDiff) {
-    return (
-      <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border/70 bg-card/85 px-2.5 py-1 text-[10.5px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5">
-          <span
-            aria-hidden="true"
-            className="size-2 rounded-full"
-            style={{ background: cssColor(CHART_COLORS.observed) }}
-          />
-          Observations sit above replicates
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span
-            aria-hidden="true"
-            className="h-0.5 w-3 rounded-full"
-            style={{ background: cssColor(CHART_COLORS.replicate) }}
-          />
-          Replicates
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span>Changed points:</span>
-          <span style={{ color: cssColor(CHART_COLORS.added) }}>added</span>
-          <span style={{ color: cssColor(CHART_COLORS.removed) }}>removed</span>
-          <span style={{ color: cssColor(CHART_COLORS.revised) }}>revised</span>
-        </span>
-      </div>
-    );
-  }
-  if (step === "prepare_data") {
-    return (
-      <p className="m-0 flex-none rounded-md border border-border/70 bg-card/85 px-2.5 py-1 text-[10.5px] text-muted-foreground">
-        Every prepared observation at its actual time. Horizontal marks show measurement windows,
-        not persistence between observations.
-      </p>
-    );
-  }
-  return null;
+  if (hasSelection || !hasDataDiff) return null;
+  return (
+    <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/50 pb-1.5 text-[10.5px] text-muted-foreground">
+      <span className="inline-flex items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className="size-2 rounded-full"
+          style={{ background: cssColor(CHART_COLORS.observed) }}
+        />
+        Observed
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className="h-0.5 w-3 rounded-full"
+          style={{ background: cssColor(CHART_COLORS.replicate) }}
+        />
+        Replicates
+      </span>
+      <span className="inline-flex items-center gap-2">
+        <span style={{ color: cssColor(CHART_COLORS.added) }}>added</span>
+        <span style={{ color: cssColor(CHART_COLORS.removed) }}>removed</span>
+        <span style={{ color: cssColor(CHART_COLORS.revised) }}>revised</span>
+      </span>
+    </div>
+  );
 }
 
 function useHorizontalOverflow() {
@@ -278,7 +298,7 @@ function useHorizontalOverflow() {
  * - data_diff: every variable's observations and all replicates, test-statistic distributions,
  *   each side's statistic histograms, point changes and comparison limitations. Selecting an
  *   indicator scopes that evidence to it; selecting a construct scopes it to its indicators;
- *   selecting a mechanism or expected-reading node inspects its equation and specification plots.
+ *   selecting a mechanism node inspects its equation and specification plots.
  * - model_diff: structural and law differences between the compared revisions.
  * Evidence stays at full resolution: distributions, individual draws and chains, observations
  * over time. Counts, means, intervals and verdicts may label a chart but never replace it, because
@@ -299,15 +319,15 @@ export function DetailsPane({
   const step = tick?.record.attempt.action ?? null;
   const plots = viewedSpecPlots(context.modelSnapshot);
   const model = context.modelSnapshot.dynamical_model_spec;
-  const related = entity && entity.relationships.length > 0 ? entity : null;
+  const hasGlyph = hasSelectedGlyph(selection);
   const showSpec =
     !loading &&
     plots !== null &&
     selection !== null &&
     entity !== null &&
-    (!context.dataDiff || Boolean(selection.glyph));
+    (!context.dataDiff || hasGlyph);
   const actionFirst =
-    (step === "prepare_data" || step === "simulate") && selection !== null && !selection.glyph;
+    (step === "prepare_data" || step === "simulate") && selection !== null && !hasGlyph;
   const specSections = showSpec ? (
     <SpecSections context={context} selection={selection} plots={plots} />
   ) : null;
@@ -318,31 +338,9 @@ export function DetailsPane({
       aria-label="Model details"
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/90 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
     >
-      <div className="flex min-h-10 flex-none items-center gap-2 border-b border-border/80 bg-surface-subtle/80 px-3.5 py-1 text-xs">
-        <h2 className="min-w-0 flex-1 truncate text-[12.5px] font-semibold tracking-[-0.01em] text-foreground">
-          {detailsTitle(selection, entity)}
-        </h2>
-        {selection && (
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Show model state"
-            onClick={() => context.select(null)}
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <X className="size-3.5" aria-hidden="true" />
-          </Button>
-        )}
-        <PaneToggle title="model state" />
-      </div>
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-2 bg-surface-subtle/45 p-2.5">
-        {related && <DefinitionContext entity={related} onSelect={context.select} />}
-        <ScopeLegendBar
-          step={step}
-          hasDataDiff={context.dataDiff !== null}
-          hasSelection={selection !== null}
-        />
+      <DetailsHeader selection={selection} entity={entity} onSelect={context.select} />
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-2 bg-card p-2.5">
+        <ScopeLegendBar hasDataDiff={context.dataDiff !== null} hasSelection={selection !== null} />
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <div ref={setScopeRef} key={scopeKey} className={SCOPE}>
             {!loading && model && selection && entity && (
@@ -359,7 +357,7 @@ export function DetailsPane({
             {actionFirst && specSections}
           </div>
           {edges.left && (
-            <div className="pointer-events-none absolute inset-y-0 left-0 flex w-9 items-center justify-start bg-gradient-to-r from-surface-subtle via-surface-subtle/75 to-transparent pl-0.5">
+            <div className="pointer-events-none absolute inset-y-0 left-0 flex w-9 items-center justify-start bg-gradient-to-r from-card via-card/80 to-transparent pl-0.5">
               <button
                 type="button"
                 aria-label="Scroll details left"
@@ -371,7 +369,7 @@ export function DetailsPane({
             </div>
           )}
           {edges.right && (
-            <div className="pointer-events-none absolute inset-y-0 right-0 flex w-9 items-center justify-end bg-gradient-to-l from-surface-subtle via-surface-subtle/75 to-transparent pr-0.5">
+            <div className="pointer-events-none absolute inset-y-0 right-0 flex w-9 items-center justify-end bg-gradient-to-l from-card via-card/80 to-transparent pr-0.5">
               <button
                 type="button"
                 aria-label="Scroll details right"

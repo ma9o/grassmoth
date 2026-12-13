@@ -1,4 +1,5 @@
 import type { ConstructId, DynamicalModelSpec } from "@grassmoth/api-types";
+import type { ComponentProps, ReactNode } from "react";
 import { durationDays } from "@/lib/model-asset/model-draws";
 import type { ScopeContext } from "@/lib/model-asset/scope";
 import { humanize } from "@/lib/model-asset/selection";
@@ -34,49 +35,32 @@ export function QuestionDetails({
     );
   };
   const query = model.core_query;
+  const rows: readonly (readonly [string, ReactNode])[] = [
+    ["Outcome", name(model.outcome)],
+    [
+      "Model window",
+      `${formatWindow(model.time.window.start, model.time.window.horizon)}${model.time.step ? `, step ${model.time.step}` : ""}`,
+    ],
+    ["Core query", formatWindow(query.window.start, query.window.horizon)],
+    ...(query.interventions.length > 0
+      ? ([
+          [
+            query.interventions.length === 1 ? "Intervention" : "Interventions",
+            <div key="interventions" className="space-y-0.5">
+              {query.interventions.map((event) => (
+                <div key={`${event.target}-${event.after ?? "start"}`}>
+                  {formatInterventionTime(query.window.start, event.after)}: set{" "}
+                  {name(event.target)} to {event.value}
+                </div>
+              ))}
+            </div>,
+          ],
+        ] as const)
+      : []),
+  ];
   return (
     <Section title="Question" wide>
-      <Hint>Outcome: {name(model.outcome)}</Hint>
-      <Hint>
-        Model: {formatWindow(model.time.window.start, model.time.window.horizon)}
-        {model.time.step ? `, step ${model.time.step}` : ""}
-      </Hint>
-      <div className="border-t pt-2">
-        <p className="m-0 font-medium">Core query</p>
-        <Hint>{formatWindow(query.window.start, query.window.horizon)}</Hint>
-        {query.interventions.map((event) => (
-          <p key={`${event.target}-${event.after ?? "start"}`} className="m-0">
-            {formatInterventionTime(query.window.start, event.after)}: set {name(event.target)} to{" "}
-            {event.value}
-          </p>
-        ))}
-      </div>
-    </Section>
-  );
-}
-
-/** Every check of the question against the model and record, passing or not. */
-export function QuestionChecks({ context }: { readonly context: ScopeContext }) {
-  const checks = context.modelSnapshot.question_checks;
-  if (!checks) return null;
-  return (
-    <Section title="Question checks" wide>
-      {checks.findings.map((finding) => {
-        const subject = finding.subject;
-        const label = "outcome" in subject ? "Outcome" : `Core query · ${humanize(finding.code)}`;
-        return (
-          <p
-            key={`${finding.code}:${JSON.stringify(subject)}`}
-            className="m-0 flex items-start gap-1.5"
-          >
-            <StatusIcon status={finding.kind === "evaluated" ? finding.outcome : "not_evaluated"} />
-            <span>
-              <span className="font-medium">{label}</span>:{" "}
-              {finding.kind === "evaluated" ? finding.evidence : finding.detail}
-            </span>
-          </p>
-        );
-      })}
+      <KeyValue rows={rows} />
     </Section>
   );
 }
@@ -85,21 +69,69 @@ function capitalize(text: string): string {
   return text.length > 0 ? `${text.slice(0, 1).toUpperCase()}${text.slice(1)}` : text;
 }
 
-/** Model-wide specification checks produced when editing the model. */
-export function SpecificationChecks({ context }: { readonly context: ScopeContext }) {
-  const findings = context.modelSnapshot.specification;
-  if (!findings || findings.length === 0) return null;
+interface CheckItem {
+  readonly key: string;
+  readonly label: string;
+  readonly status: ComponentProps<typeof StatusIcon>["status"];
+  readonly detail: string;
+}
+
+function CheckRow({ item }: { readonly item: CheckItem }) {
   return (
-    <Section title="Specification checks" wide>
-      {findings.map((finding) => (
-        <p key={`${finding.code}:${finding.subject}`} className="m-0 flex items-start gap-1.5">
-          <StatusIcon status={finding.kind === "evaluated" ? finding.outcome : "not_evaluated"} />
-          <span>
-            <span className="font-medium">{capitalize(humanize(finding.code))}</span>:{" "}
-            {finding.kind === "evaluated" ? finding.evidence : finding.detail}
-          </span>
-        </p>
+    <p className="m-0 flex items-start gap-1.5">
+      <StatusIcon status={item.status} />
+      <span>
+        <span className="font-medium">{item.label}</span>: {item.detail}
+      </span>
+    </p>
+  );
+}
+
+/** Combined question and specification checks; issues stay expanded and passing checks fold. */
+export function ModelChecks({ context }: { readonly context: ScopeContext }) {
+  const questionItems: readonly CheckItem[] = (
+    context.modelSnapshot.question_checks?.findings ?? []
+  ).map((finding) => {
+    const subject = finding.subject;
+    return {
+      key: `question:${finding.code}:${JSON.stringify(subject)}`,
+      label: "outcome" in subject ? "Outcome" : `Core query · ${humanize(finding.code)}`,
+      status: finding.kind === "evaluated" ? finding.outcome : "not_evaluated",
+      detail: finding.kind === "evaluated" ? finding.evidence : finding.detail,
+    };
+  });
+  const specItems: readonly CheckItem[] = (context.modelSnapshot.specification ?? []).map(
+    (finding) => ({
+      key: `spec:${finding.code}:${finding.subject}`,
+      label: capitalize(humanize(finding.code)),
+      status: finding.kind === "evaluated" ? finding.outcome : "not_evaluated",
+      detail: finding.kind === "evaluated" ? finding.evidence : finding.detail,
+    }),
+  );
+  const all = [...questionItems, ...specItems];
+  if (all.length === 0) return null;
+  const attention = all.filter((item) => item.status !== "passed");
+  const passed = all.filter((item) => item.status === "passed");
+  return (
+    <Section title="Checks" wide={attention.length > 0}>
+      {attention.map((item) => (
+        <CheckRow key={item.key} item={item} />
       ))}
+      {passed.length > 0 && (
+        <details>
+          <summary className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground">
+            <StatusIcon status="passed" />
+            <span>
+              {passed.length} {passed.length === 1 ? "check" : "checks"} passed
+            </span>
+          </summary>
+          <div className="mt-1.5 space-y-1.5 pl-1">
+            {passed.map((item) => (
+              <CheckRow key={item.key} item={item} />
+            ))}
+          </div>
+        </details>
+      )}
     </Section>
   );
 }

@@ -3,47 +3,51 @@ import type { EntityLink, EntityPresentation } from "@/lib/model-asset/entities"
 import type { EntitySelection } from "@/lib/model-asset/selection";
 import { OwnerLink } from "./scope-primitives";
 
-/** Render the selected entity and links to its related model entities. */
+/** Render an inline owner or relationship breadcrumb beside the details title. */
 export function DefinitionContext({
   entity,
+  ownerLink,
   onSelect,
 }: {
   readonly entity: EntityPresentation;
+  readonly ownerLink?: EntityLink;
   readonly onSelect: (selection: EntitySelection) => void;
 }) {
   const { selection, relationships } = entity;
   const relationship = (link: EntityLink) => (
     <OwnerLink onClick={() => onSelect(link.selection)}>{link.label}</OwnerLink>
   );
-  if (selection.kind === "edge") {
+  if (selection.kind === "edge" && relationships.length > 0) {
     return (
-      <div
+      <span
         aria-label="Edge connection"
-        className="flex flex-none flex-wrap items-center gap-1.5 rounded-md border border-border/70 bg-card/85 px-2.5 py-1 text-[11px]"
+        className="inline-flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-muted-foreground"
       >
         {relationships.map((link, index) => (
           <Fragment key={link.selection.id}>
-            {index > 0 && (
-              <span aria-label="causes" className="text-muted-foreground">
-                →
-              </span>
-            )}
+            {index > 0 && <span aria-label="causes">→</span>}
             {relationship(link)}
           </Fragment>
         ))}
-      </div>
+      </span>
     );
   }
-  if (selection.kind === "indicator") {
+  if (selection.kind === "indicator" && relationships.length > 0) {
     return (
-      <div className="flex-none rounded-md border border-border/70 bg-card/85 px-2.5 py-1 text-[11px]">
-        <p className="m-0 text-muted-foreground">
-          Indicator of{" "}
-          {relationships.map((link) => (
-            <Fragment key={link.selection.id}>{relationship(link)}</Fragment>
-          ))}
-        </p>
-      </div>
+      <span className="inline-flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+        <span>of</span>
+        {relationships.map((link) => (
+          <Fragment key={link.selection.id}>{relationship(link)}</Fragment>
+        ))}
+      </span>
+    );
+  }
+  if (selection.kind === "construct" && ownerLink) {
+    return (
+      <span className="inline-flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+        <span>on</span>
+        {relationship(ownerLink)}
+      </span>
     );
   }
   return null;

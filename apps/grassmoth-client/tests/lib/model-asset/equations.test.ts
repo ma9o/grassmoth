@@ -104,7 +104,7 @@ function drift(expression: Expression, afterPlus = false, model = modelFixture):
   );
 }
 
-function measurement(value: ObservationLawSpec, model: DynamicalModelSpec, split: boolean) {
+function measurement(value: ObservationLawSpec, model: DynamicalModelSpec) {
   const definition = fixtureValue(model.constructs[outcome.id]);
   const indicators = {
     [reading]: {
@@ -113,11 +113,11 @@ function measurement(value: ObservationLawSpec, model: DynamicalModelSpec, split
     },
   };
   const entities = indexModel(revised(outcome.id, { indicators }, model));
-  return readingLine(entities, fixtureValue(entities.indicatorById.get(reading)), split);
+  return readingLine(entities, fixtureValue(entities.indicatorById.get(reading)));
 }
 
 function law(value: ObservationLawSpec, model = modelFixture): string {
-  return text(fixtureValue(measurement(value, model, false).law));
+  return text(fixtureValue(measurement(value, model).law));
 }
 
 describe("authored equations", () => {
@@ -155,12 +155,8 @@ describe("authored equations", () => {
     expect(correlationLine.partner?.id).toBe(treatment.id);
     expect(text(correlationLine.equation)).toBe("0.5");
 
-    const unassigned = readingLine(
-      entities,
-      fixtureValue(entities.indicatorById.get(reading)),
-      true,
-    );
-    expect(unassigned).toMatchObject({ expected: null, law: null });
+    const unassigned = readingLine(entities, fixtureValue(entities.indicatorById.get(reading)));
+    expect(unassigned).toMatchObject({ law: null });
   });
 
   it("typesets the saved tree without regrouping, simplifying or evaluating it", () => {
@@ -224,59 +220,27 @@ describe("authored equations", () => {
     }
   });
 
-  it("separates the expected reading from its law, including the StudentT fixed-df split and condition", () => {
-    const count = measurement(
-      {
+  it("typesets complete observation laws inline without splitting expected readings", () => {
+    expect(
+      law({
         distribution: "NegativeBinomial2",
         mean: quarter,
         concentration: coefficient("dispersion", diffusion.id),
-      },
-      modelFixture,
-      true,
-    );
-    expect(text(fixtureValue(count.expected))).toBe("0.25 · treatment");
-    expect(text(fixtureValue(count.law))).toBe(
-      "NegativeBinomial2(mean = expected reading, concentration = outcome_diffusion)",
+      }),
+    ).toBe("NegativeBinomial2(mean = 0.25 · treatment, concentration = outcome_diffusion)");
+
+    expect(law({ distribution: "StudentT", loc: quarter, df: literal(4), scale: literal(2) })).toBe(
+      "StudentT(df = 4, loc = 0.25 · treatment, scale = 2)",
     );
 
-    const fixedStudent = measurement(
-      { distribution: "StudentT", loc: quarter, df: literal(4), scale: literal(2) },
-      modelFixture,
-      true,
-    );
-    expect(text(fixtureValue(fixedStudent.expected))).toBe("0.25 · treatment");
-    expect(text(fixtureValue(fixedStudent.law))).toBe(
-      "StudentT(df = 4, loc = expected reading, scale = 2)",
-    );
-
-    const heavyStudent = measurement(
-      { distribution: "StudentT", loc: quarter, df: literal(1), scale: literal(2) },
-      modelFixture,
-      true,
-    );
-    expect(text(fixtureValue(heavyStudent.expected))).toBe(
-      "0.25 · treatment if 1 > 1, undefined otherwise",
-    );
-    expect(text(fixtureValue(heavyStudent.law))).toBe(
-      "StudentT(df = 1, loc = 0.25 · treatment, scale = 2)",
-    );
-
-    const randomDfStudent = measurement(
-      {
+    expect(
+      law({
         distribution: "StudentT",
         loc: quarter,
         df: coefficient("degrees_of_freedom", diffusion.id),
         scale: literal(2),
-      },
-      modelFixture,
-      true,
-    );
-    expect(text(fixtureValue(randomDfStudent.expected))).toBe(
-      "0.25 · treatment if outcome_diffusion > 1, undefined otherwise",
-    );
-    expect(text(fixtureValue(randomDfStudent.law))).toBe(
-      "StudentT(df = outcome_diffusion, loc = 0.25 · treatment, scale = 2)",
-    );
+      }),
+    ).toBe("StudentT(df = outcome_diffusion, loc = 0.25 · treatment, scale = 2)");
   });
 
   it("typesets every native observation family and follows construct identity after renaming", () => {

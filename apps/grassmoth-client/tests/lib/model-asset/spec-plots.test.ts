@@ -4,7 +4,12 @@ import { describe, expect, it } from "vitest";
 import { decay, modelFixture, outcome, treatment } from "@/lib/__fixtures__/model";
 import { authoredSnapshot, emptySnapshot, fittedSnapshot } from "@/lib/__fixtures__/snapshot";
 import { modelDraws } from "@/lib/model-asset/model-draws";
-import { glyphKey, modelSpecPlots, viewedSpecPlots } from "@/lib/model-asset/spec-plots";
+import {
+  glyphKey,
+  modelSpecPlots,
+  plotsForSelection,
+  viewedSpecPlots,
+} from "@/lib/model-asset/spec-plots";
 
 const mechanism = "mechanism:input_product" as const;
 const indicator = "indicator:reading" as const;
@@ -258,6 +263,10 @@ describe("authored state laws and functions", () => {
     expect(node.law.label).toBe("At outcome = 2");
     expect(node.law.shape.value.curve.some((q) => q.min < q.max)).toBe(true);
     expect(node.uses.map((u) => u.parameterId)).toEqual([decay.id]);
+    // Trivial identity y = x reading response is omitted from indicator detail plots.
+    expect(
+      plotsForSelection(plots, { kind: "indicator", id: indicator }).map((g) => g.kind),
+    ).toEqual(["distribution"]);
   });
 
   it("gives a zero-centred weight a flat reference across a nonzero range of slopes", () => {
@@ -365,6 +374,10 @@ describe("authored state laws and functions", () => {
     expect(reading.retained).toBe(true);
     expect(reading.output).toMatchObject({ kind: "samples", retained: true, values: [7, 8, 13] });
     expect(reading.slices[0].plot.value.axis?.domain).toEqual([2, 12]);
+    // Non-trivial expected reading (2x + theta) stays paired with its distribution in Details.
+    expect(
+      plotsForSelection(plots, { kind: "indicator", id: indicator }).map((g) => g.kind),
+    ).toEqual(["distribution", "response"]);
   });
 
   it("holds an exogenous schedule as steps across the model window and grounds edge readers on day zero", () => {

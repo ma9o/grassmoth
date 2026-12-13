@@ -14,7 +14,7 @@ export type EntitySelection =
       readonly glyph?: MechanismId;
     }
   | { readonly kind: "edge"; readonly id: EdgeId; readonly glyph?: MechanismId }
-  | { readonly kind: "indicator"; readonly id: IndicatorId; readonly glyph?: "response" };
+  | { readonly kind: "indicator"; readonly id: IndicatorId };
 
 export function humanize(value: string): string {
   return value.replaceAll("_", " ");

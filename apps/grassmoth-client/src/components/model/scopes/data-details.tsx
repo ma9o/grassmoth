@@ -34,21 +34,11 @@ export function DataComparisonEvidence({
   );
   if (variables.length === 0) return <Hint>No observation comparison for this part.</Hint>;
   return variables.map((variable) => (
-    <VariableComparison
-      key={variable.indicator_id}
-      variable={variable}
-      noteInDialogOnly={selection === null}
-    />
+    <VariableComparison key={variable.indicator_id} variable={variable} />
   ));
 }
 
-function VariableComparison({
-  variable,
-  noteInDialogOnly,
-}: {
-  readonly variable: DataVariableView;
-  readonly noteInDialogOnly: boolean;
-}) {
+function VariableComparison({ variable }: { readonly variable: DataVariableView }) {
   const definition = [...variable.left, ...variable.right]
     .flatMap((history) => history?.variable ?? [])
     .at(0);
@@ -61,8 +51,6 @@ function VariableComparison({
       <ChartFigure
         title="Every saved history"
         height={148}
-        note="Observations are dark and sit above every replicate. Changed points use green (added), red (removed) and amber (revised)."
-        noteInDialogOnly={noteInDialogOnly}
         {...(span ? { timeline: { domain: span, origin: chart.timeOrigin } } : {})}
       >
         {(view) => <DrawsChart {...chart} height={view.height} timeWindow={view.timeWindow} />}
@@ -207,11 +195,7 @@ export function PreparedObservations({ context }: { readonly context: ScopeConte
     <>
       {metadata.variables.map((variable) => (
         <Section key={variable.id} title={humanize(variable.name)} wide>
-          <ObservationPlots
-            modelSnapshot={context.modelSnapshot}
-            id={variable.id}
-            noteInDialogOnly
-          />
+          <ObservationPlots modelSnapshot={context.modelSnapshot} id={variable.id} />
         </Section>
       ))}
       {profile && profile.findings.length > 0 && (

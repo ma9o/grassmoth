@@ -15,7 +15,8 @@ export type ResponseGlyph = Extract<SpecGlyph, { kind: "response" }>;
 export interface FunctionBox extends DagLayoutNode {
   readonly glyph: ResponseGlyph;
   readonly name: readonly string[];
-  readonly mechanism: MechanismId | null;
+  readonly mechanism: MechanismId;
+  readonly compact: boolean;
 }
 export interface SpecLink {
   readonly mechanism: MechanismId | null;
@@ -28,21 +29,27 @@ export interface SpecLink {
 
 const GAP = 12;
 const TERM_WIDTH = 195;
-const MEASUREMENT_WIDTH = 154;
-const BRANCH_START = 12;
-const BRANCH_FUNCTION = 34;
+const BRANCH_START = 14;
 
-function functionSize(
-  glyph: ResponseGlyph,
-  mechanism: MechanismId | null,
-): Omit<FunctionBox, "x" | "y"> {
-  const width = mechanism ? TERM_WIDTH : MEASUREMENT_WIDTH;
-  const name = wrapLabel(
-    mechanism ? glyph.label : "Expected reading",
-    Math.floor((width - 16) / 6.8),
+function isCompactFunction(glyph: ResponseGlyph): boolean {
+  const slice = glyph.slices[0];
+  return (
+    glyph.slices.length === 1 &&
+    slice?.input === null &&
+    glyph.uses.length === 0 &&
+    slice.plot.kind === "plot" &&
+    slice.plot.value.points.length > 0
   );
-  const height = functionHeight(name.length, glyph.slices.length);
-  return { id: mechanism ?? glyphKey(glyph.selection), glyph, name, mechanism, width, height };
+}
+
+function functionSize(glyph: ResponseGlyph, mechanism: MechanismId): Omit<FunctionBox, "x" | "y"> {
+  const compact = isCompactFunction(glyph);
+  const width = TERM_WIDTH;
+  const name = wrapLabel(glyph.label, Math.floor((width - (compact ? 42 : 16)) / 6.8));
+  const height = compact
+    ? Math.max(28, 12 + name.length * 14)
+    : functionHeight(name.length, glyph.slices.length);
+  return { id: mechanism, glyph, name, mechanism, compact, width, height };
 }
 
 interface Column {
@@ -84,7 +91,7 @@ function columnsFor(
     const first = columns.find(
       (col) =>
         col.functions.some((f) => feeds(f.glyph)) ||
-        col.indicators.some((i) => feeds(i.response)) ||
+        col.indicators.some((i) => i.reads.includes(construct.id)) ||
         edges.some((e) => e.cause.id === construct.id && e.effect.id === col.state.id),
     );
     if (first) chips.set(first.state.id, [...(chips.get(first.state.id) ?? []), construct]);
@@ -165,19 +172,21 @@ function inputPath(source: Placement, target: Target, trackY: number, port: numb
   ];
 }
 
+interface IndicatorTarget {
+  readonly indicator: IndicatorBox;
+  readonly target: Target;
+}
+
 function functionLinks(box: FunctionBox, target: Target, context: RouteContext): SpecLink[] {
   const { state } = target;
   const group = box.glyph.selection;
   const inputs = new Set(box.glyph.slices.flatMap((s) => (s.input === null ? [] : [s.input])));
-  // Every measurement function branches from its construct, even when constant.
-  if (target.branch) inputs.add(box.glyph.construct);
   return [...inputs].flatMap((id, i) => {
     const source = context.variables.get(id);
     if (!source) return [];
-    const carry = id === state.node.id && !target.branch && !source.known;
+    const carry = id === state.node.id && !source.known;
     const edge = context.edges.find((e) => e.cause.id === id && e.effect.id === state.node.id);
-    const selection: EntitySelection =
-      edge && !target.branch && !carry ? { kind: "edge", id: edge.id } : group;
+    const selection: EntitySelection = edge && !carry ? { kind: "edge", id: edge.id } : group;
     return [
       {
         mechanism: box.mechanism,
@@ -189,6 +198,29 @@ function functionLinks(box: FunctionBox, target: Target, context: RouteContext):
       },
     ];
   });
+}
+
+function indicatorLinks({ indicator, target }: IndicatorTarget, context: RouteContext): SpecLink[] {
+  const { node: dest, state } = target;
+  const selection: EntitySelection = { kind: "indicator", id: indicator.id };
+  const link = (source: Placement, trackY: number, port: number): SpecLink => ({
+    mechanism: null,
+    source: source.node.id,
+    target: dest.id,
+    selection,
+    carry: false,
+    points: inputPath(source, target, trackY, port),
+  });
+  const others = [...new Set(indicator.reads.filter((id) => id !== state.node.id))];
+  return [
+    link(state, 0, 0.5),
+    ...others.flatMap((id, i) => {
+      const source = context.variables.get(id);
+      return source
+        ? [link(source, context.track(id), 0.5 + ((i + 1) / (others.length + 1)) * 0.35)]
+        : [];
+    }),
+  ];
 }
 
 interface RouteContext {
@@ -205,7 +237,6 @@ function structuralLinks(context: RouteContext, functions: readonly FunctionBox[
     if (
       functions.some(
         (f) =>
-          f.mechanism &&
           f.glyph.construct === edge.effect.id &&
           f.glyph.slices.some((s) => s.input === edge.cause.id),
       )
@@ -277,7 +308,7 @@ function comparisonEdges(bundle: LayeredGraphBundle, links: readonly SpecLink[])
 }
 
 /** Fixed variable lanes preserve causal reading order. Terms occupy the gap before their effect;
- * measurement functions and distributions form an indented stack below their state. */
+ * indicator cards form an indented stack below their state. */
 export function specLayout(
   bundle: LayeredGraphBundle,
   plots: SpecPlots,
@@ -296,6 +327,7 @@ export function specLayout(
   const functions: FunctionBox[] = [];
   const indicators = new Map<ConstructId, readonly IndicatorBox[]>();
   const targets = new Map<string, Target>();
+  const indicatorTargets: IndicatorTarget[] = [];
   const links: SpecLink[] = [];
   const addChip = (construct: ConstructSpec, x: number, row: number, col: number) => {
     const node = { id: construct.id, x, y: 12 + row * (chip.height + 18), ...chip };
@@ -331,25 +363,18 @@ export function specLayout(
     }
     indicators.set(col.state.id, col.indicators);
     for (const [rank, indicator] of col.indicators.entries()) {
-      const size = functionSize(indicator.response, null);
-      const dest = {
-        id: indicator.distribution.selection.id,
+      const dest: DagLayoutNode = {
+        id: indicator.id,
         width: indicator.width,
         height: indicator.height,
         x: stateX + indicator.x,
         y: node.y + indicator.y,
       };
-      const box = { ...size, x: stateX + BRANCH_FUNCTION, y: centerY(dest) - size.height / 2 };
-      functions.push(box);
-      targets.set(box.id, {
-        node: box,
-        state: placement,
-        branch: true,
-        rank,
-        count: col.indicators.length,
+      indicatorTargets.push({
+        indicator,
+        target: { node: dest, state: placement, branch: true, rank, count: col.indicators.length },
       });
-      links.push(outputLink(box, dest, 0.5));
-      bottom = Math.max(bottom, dest.y + dest.height, box.y + box.height);
+      bottom = Math.max(bottom, dest.y + dest.height);
     }
     const span = Math.max(state.width, ...col.indicators.map((i) => i.x + i.width));
     x = stateX + span + 48;
@@ -365,6 +390,7 @@ export function specLayout(
     if (target) links.push(...functionLinks(box, target, context));
   }
   links.push(
+    ...indicatorTargets.flatMap((entry) => indicatorLinks(entry, context)),
     ...structuralLinks(context, functions),
     ...unconnectedCarries(bundle, variables, links),
   );
@@ -374,13 +400,8 @@ export function specLayout(
     indicators,
     labels: new Map([
       ...[...bundle.nodeMeta].map(([id, meta]) => [id, humanize(meta.construct.name)] as const),
-      ...functions.map(
-        (f) =>
-          [f.id, f.mechanism ? f.glyph.label : `Expected reading for ${f.glyph.label}`] as const,
-      ),
-      ...[...indicators.values()]
-        .flat()
-        .map((box) => [box.distribution.selection.id, box.distribution.label] as const),
+      ...functions.map((f) => [f.id, f.glyph.label] as const),
+      ...[...indicators.values()].flat().map((box) => [box.id, box.distribution.label] as const),
     ]),
     links,
     comparisonEdges: comparisonEdges(bundle, links),

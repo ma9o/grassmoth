@@ -18,7 +18,7 @@ import {
   timelineTickLabel,
 } from "@/lib/model-asset/timeline-presentation";
 import { cn } from "@/lib/utils";
-import { ACTION_STYLE, ActionLegend, ActionMark } from "./action-mark";
+import { ACTION_STYLE, ActionMark } from "./action-mark";
 import { PinToggle } from "./pin-toggle";
 
 const HOVER_INTENT_MS = 300;
@@ -154,9 +154,7 @@ export function VersionScrubber({
       aria-label="Action history"
       className={cn(
         "grid flex-none border-b border-border/80 bg-surface-subtle/60",
-        collapsed
-          ? "grid-cols-[38px_minmax(0,1fr)] xl:grid-cols-[38px_minmax(0,1fr)_auto]"
-          : "grid-cols-[96px_minmax(0,1fr)]",
+        collapsed ? "grid-cols-[38px_minmax(0,1fr)]" : "grid-cols-[96px_minmax(0,1fr)]",
       )}
       onPointerLeave={() => setFocusSeq(null)}
       onBlur={(event) => {
@@ -411,13 +409,6 @@ export function VersionScrubber({
           })}
         </div>
       </div>
-      <ActionLegend
-        className={
-          collapsed
-            ? "col-span-2 row-start-2 border-t border-border/60 py-1.5 xl:col-span-1 xl:col-start-3 xl:row-start-1 xl:border-t-0 xl:border-l xl:py-0"
-            : "col-span-2 row-start-2 border-t border-border/60 py-1.5"
-        }
-      />
     </nav>
   );
 }

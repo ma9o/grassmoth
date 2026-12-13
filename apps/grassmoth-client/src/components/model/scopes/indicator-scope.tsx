@@ -31,18 +31,12 @@ export function IndicatorScope({
         <Section title="Observations" wide>
           <ObservationPlots modelSnapshot={context.modelSnapshot} id={id} />
           {empirical && (
-            <>
-              <ObservedProfile
-                modelSnapshot={context.modelSnapshot}
-                id={id}
-                profile={empirical}
-                scale={scale}
-              />
-              <Hint>
-                Every prepared value as a dot over the interquartile box; the bar is the median and
-                the diamond the mean.
-              </Hint>
-            </>
+            <ObservedProfile
+              modelSnapshot={context.modelSnapshot}
+              id={id}
+              profile={empirical}
+              scale={scale}
+            />
           )}
         </Section>
       )}

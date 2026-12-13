@@ -83,7 +83,9 @@ export type SpecGlyph = GlyphOwner &
   );
 
 export function glyphKey(selection: EntitySelection): string {
-  return "glyph" in selection ? `${selection.id}/${selection.glyph}` : selection.id;
+  return selection.kind !== "indicator" && selection.glyph !== undefined
+    ? `${selection.id}/${selection.glyph}`
+    : selection.id;
 }
 
 export interface SpecPlots {
@@ -91,17 +93,45 @@ export interface SpecPlots {
   readonly trajectories: ReadonlyMap<ConstructId, StateTrajectory>;
 }
 
-/** Both laws belong to the state card. Each response function has its own node. */
+/** Both laws belong to the state card. Each dynamics mechanism has its own node. */
 export function stateLawGlyphs(plots: SpecPlots, id: ConstructId) {
   return [plots.glyphs.get(`${id}/initial`), plots.glyphs.get(`${id}/noise`)].filter(
     (glyph) => glyph?.kind === "distribution",
   );
 }
 
+function isTrivialResponse(
+  glyph: Extract<SpecGlyph, { readonly kind: "response" }>,
+  distUnavailable: boolean,
+): boolean {
+  if (distUnavailable && glyph.slices.every((s) => s.plot.kind === "unavailable")) return true;
+  if (glyph.uses.length > 0 || glyph.slices.length !== 1) return false;
+  const slice = glyph.slices[0];
+  if (slice?.plot.kind !== "plot") return false;
+  const { points } = slice.plot.value;
+  if (points.length === 1) return true;
+  return (
+    points.length >= 2 && points.every((p) => Math.abs(p.value - p.x) <= 1e-9 && p.min === p.max)
+  );
+}
+
 export function plotsForSelection(plots: SpecPlots, selection: EntitySelection) {
+  if (selection.kind === "indicator") {
+    const dist = plots.glyphs.get(selection.id);
+    const distUnavailable = dist?.kind === "distribution" && dist.law.shape.kind === "unavailable";
+    const response = plots.glyphs.get(`${selection.id}/response`);
+    return [
+      ...(dist ? [dist] : []),
+      ...(response?.kind === "response" && !isTrivialResponse(response, distUnavailable)
+        ? [response]
+        : []),
+    ];
+  }
+  if (selection.kind === "construct" && selection.glyph === undefined) {
+    return stateLawGlyphs(plots, selection.id);
+  }
   const exact = plots.glyphs.get(glyphKey(selection));
   if (exact) return [exact];
-  if (selection.kind === "construct") return stateLawGlyphs(plots, selection.id);
   return [...plots.glyphs.values()].filter((glyph) => glyph.selection.id === selection.id);
 }
 
@@ -353,9 +383,9 @@ export function modelSpecPlots(model: DynamicalModelSpec): SpecPlots {
       output: undefined,
       retained: law.retained,
     });
-    add({
+    glyphs.set(`${observation.id}/response`, {
       kind: "response",
-      selection: { kind: "indicator", id: observation.id, glyph: "response" },
+      selection: { kind: "indicator", id: observation.id },
       construct: construct.id,
       label: humanize(observation.name),
       uses: coefficientUses(args.response),

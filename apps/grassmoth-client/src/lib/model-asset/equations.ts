@@ -14,7 +14,6 @@ import type {
 import type { ModelEntities } from "./entities";
 import { intervalText } from "./laws";
 import { observationArguments } from "./observation-law";
-import { humanize } from "./selection";
 
 /** One piece of a typeset equation. A name carries the entity it refers to. */
 export type EquationToken =
@@ -251,96 +250,21 @@ export function mechanismEquation(
 }
 
 /** A law's arguments are its phrases; the first carries the law's name. */
-function typesetLaw(
-  entities: ModelEntities,
-  law: ObservationLawSpec,
-  expectedArgument?: string,
-): Equation {
+function typesetLaw(entities: ModelEntities, law: ObservationLawSpec): Equation {
   const operands = observationArguments(law);
   return operands.map(([name, value], index) => [
     ...(index === 0 ? [word(law.distribution), symbol("(")] : []),
     word(name),
     symbol(`${NBSP}=${NBSP}`),
-    ...(name === expectedArgument ? [word("expected reading")] : run(typeset(entities, value))),
+    ...run(typeset(entities, value)),
     symbol(index === operands.length - 1 ? ")" : ","),
   ]);
 }
 
-/** The response and the conditional law shown by the two measurement nodes. */
-export function readingLine(
-  entities: ModelEntities,
-  indicator: IndicatorSpec,
-  split: boolean,
-): ReadingLine {
+/** An indicator's complete observation law; null while it has no likelihood. */
+export function readingLine(entities: ModelEntities, indicator: IndicatorSpec): ReadingLine {
   const law = indicator.likelihood?.law;
-  if (!law) return { indicator, expected: null, law: null };
-  const reading = (expected: Equation | null): ReadingLine => ({
-    indicator,
-    expected,
-    law: typesetLaw(entities, law),
-  });
-  if (!split) return reading(null);
-  const direct = (name: string, expr: Expression): ReadingLine => ({
-    indicator,
-    expected: typeset(entities, expr).phrases,
-    law: typesetLaw(entities, law, name),
-  });
-  const operand = (expr: Expression) => typeset(entities, expr);
-  switch (law.distribution) {
-    case "Delta": {
-      return direct("v", law.v);
-    }
-    case "Normal": {
-      return direct("loc", law.loc);
-    }
-    case "Poisson": {
-      return direct("rate", law.rate);
-    }
-    case "BernoulliProbs": {
-      return direct("probs", law.probs);
-    }
-    case "NegativeBinomial2": {
-      return direct("mean", law.mean);
-    }
-    case "StudentT": {
-      const fixedDf =
-        (law.df.kind === "literal" || law.df.kind === "coefficient") &&
-        typeof law.df.value === "number"
-          ? law.df.value
-          : null;
-      if (fixedDf !== null && fixedDf > 1) return direct("loc", law.loc);
-      return reading([
-        ...operand(law.loc).phrases,
-        [
-          symbol(`if${NBSP}`),
-          ...run(operand(law.df)),
-          symbol(" > 1"),
-          word(", undefined otherwise"),
-        ],
-      ]);
-    }
-    case "BernoulliLogits": {
-      return reading([[word("logistic"), symbol("("), ...run(operand(law.logits)), symbol(")")]]);
-    }
-    case "Gamma": {
-      return reading(
-        typesetBinary("divide", operand(law.concentration), operand(law.rate)).phrases,
-      );
-    }
-    case "Beta": {
-      const a = operand(law.concentration1);
-      return reading(
-        typesetBinary("divide", a, typesetBinary("add", a, operand(law.concentration0))).phrases,
-      );
-    }
-    case "OrderedLogistic":
-    case "Categorical": {
-      // The response is the expected level index under the displayed observation law.
-      return reading([
-        [symbol("Σₖ k · P("), word(humanize(indicator.observation.name)), symbol(" = k)")],
-      ]);
-    }
-  }
+  return { indicator, law: law ? typesetLaw(entities, law) : null };
 }
 
 /** One of a construct's own coefficients: its diffusion or its initial state. */
@@ -354,7 +278,6 @@ interface CoefficientLine {
 /** An indicator with its observation law; null while it has no likelihood. */
 interface ReadingLine {
   readonly indicator: IndicatorSpec;
-  readonly expected: Equation | null;
   readonly law: Equation | null;
 }
 

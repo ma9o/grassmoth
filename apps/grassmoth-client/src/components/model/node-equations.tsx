@@ -27,19 +27,13 @@ interface Formula {
   readonly standardized?: boolean;
 }
 
-function measurement(
-  entities: ModelEntities,
-  indicator: IndicatorSpec,
-  split: boolean,
-  response = false,
-): Formula {
-  const { expected, law } = readingLine(entities, indicator, split);
-  const name = humanize(indicator.observation.name);
+function measurement(entities: ModelEntities, indicator: IndicatorSpec): Formula {
+  const { law } = readingLine(entities, indicator);
   return {
     key: indicator.observation.id,
-    label: response ? `Expected reading for ${name}` : name,
-    operator: response ? "=" : "~",
-    equation: response ? expected : law,
+    label: humanize(indicator.observation.name),
+    operator: "~",
+    equation: law,
     standardized: indicator.likelihood?.standardized === true,
   };
 }
@@ -64,9 +58,7 @@ function contribution(
 function localFormulas(entities: ModelEntities, selection: EntitySelection): Formula[] {
   if (selection.kind === "indicator") {
     const indicator = entities.indicatorById.get(selection.id);
-    if (!indicator) return [];
-    const split = entities.indicatorOwnerById.get(selection.id)?.role === "endogenous";
-    return [measurement(entities, indicator, split, selection.glyph === "response")];
+    return indicator ? [measurement(entities, indicator)] : [];
   }
   const edge = selection.kind === "edge" ? entities.edgeById.get(selection.id) : undefined;
   const effect =
@@ -91,7 +83,7 @@ function localFormulas(entities: ModelEntities, selection: EntitySelection): For
   if (effect.role === "endogenous") return coefficients;
   return [
     ...coefficients,
-    ...effect.indicators.map((indicator) => measurement(entities, indicator, false)),
+    ...effect.indicators.map((indicator) => measurement(entities, indicator)),
   ];
 }
 
@@ -117,44 +109,46 @@ export function NodeEquations({
   readonly entities: ModelEntities;
   readonly selection: EntitySelection;
 }) {
+  const hasGlyph = selection.kind !== "indicator" && selection.glyph !== undefined;
   const state =
-    selection.kind === "construct" && !selection.glyph
+    selection.kind === "construct" && !hasGlyph
       ? entities.constructById.get(selection.id)
       : undefined;
   const law = state && stateLaw(model, state);
   const formulas = localFormulas(entities, selection);
   const parameters = formulaParameters(formulas);
+  const hasLines = Boolean(law) || formulas.length > 0 || state?.innovation_family === "student_t";
   return (
     <Section title="Equations" wide>
-      {law && (
-        <div className="rounded-md border border-border/65 bg-surface-subtle/80 px-2.5 py-2 leading-relaxed">
-          <span className="font-semibold text-foreground">{humanize(state.name)}</span>
-          <StateLawText law={law} />
-        </div>
-      )}
-      {formulas.map(({ key, label, operator, equation, standardized }) => (
-        <p
-          key={key}
-          className="m-0 rounded-md border border-border/65 bg-surface-subtle/80 px-2.5 py-2 leading-relaxed"
-        >
-          <span className="font-semibold text-foreground">{label}</span>
-          <span className="font-mono text-muted-foreground"> {operator}&nbsp;</span>
-          {equation ? (
-            <Phrases equation={equation} />
-          ) : (
-            <span className="text-muted-foreground">? (no likelihood assigned)</span>
+      {hasLines ? (
+        <div className="space-y-1.5">
+          {law && (
+            <div className="leading-relaxed">
+              <span className="font-semibold text-foreground">{humanize(state.name)}</span>
+              <StateLawText law={law} />
+            </div>
           )}
-          {standardized && <span className="text-muted-foreground"> · standardized</span>}
-        </p>
-      ))}
-      {state?.innovation_family === "student_t" && (
-        <p className="m-0 text-[11px] text-muted-foreground">Innovation family = Student t</p>
-      )}
-      {!law && formulas.length === 0 && state?.innovation_family !== "student_t" && (
+          {formulas.map(({ key, label, operator, equation, standardized }) => (
+            <p key={key} className="m-0 leading-relaxed">
+              <span className="font-semibold text-foreground">{label}</span>
+              <span className="font-mono text-muted-foreground"> {operator}&nbsp;</span>
+              {equation ? (
+                <Phrases equation={equation} />
+              ) : (
+                <span className="text-muted-foreground">? (no likelihood assigned)</span>
+              )}
+              {standardized && <span className="text-muted-foreground"> · standardized</span>}
+            </p>
+          ))}
+          {state?.innovation_family === "student_t" && (
+            <p className="m-0 text-[11px] text-muted-foreground">Innovation family = Student t</p>
+          )}
+        </div>
+      ) : (
         <Hint>No equation authored for this node.</Hint>
       )}
       {parameters.length > 0 && (
-        <div className="space-y-1.5 border-t border-border/60 pt-2">
+        <div className="space-y-1.5 border-t border-border/55 pt-1.5">
           {parameters.map((parameter) => (
             <p key={parameter.id} className="m-0 leading-relaxed">
               <span className="font-medium text-foreground">{humanize(parameter.name)}</span>{" "}

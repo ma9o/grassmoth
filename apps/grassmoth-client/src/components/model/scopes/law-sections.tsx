@@ -260,8 +260,7 @@ function JointPosteriorContent({
         />
       )}
       <Hint>
-        All {x.values.length.toLocaleString()} aligned retained draws. Choose any of{" "}
-        {columns.length} parameter coordinates; no thinning or preselection.
+        {x.values.length.toLocaleString()} aligned draws · {columns.length} coordinates
       </Hint>
     </>
   );

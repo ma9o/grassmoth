@@ -132,7 +132,7 @@ function nodeFailures(
 /**
  * The state the selected action left, one part at a glance. Every action uses the unified spec
  * layout: exogenous chips above their first effect, mechanism functions before the states they
- * drive, measurement functions and indicator nodes indented below each endogenous state.
+ * drive, and indicator nodes indented below each endogenous state.
  * States show their own laws, retained trajectories, or simulated draws; indicator nodes show
  * their reading law, prepared profile, simulated readings, or compared histories.
  */
@@ -175,7 +175,8 @@ export function LayeredCausalGraph({
     indicatorStyle,
   );
   const { density } = topology;
-  const selectedNode = selection?.kind === "construct" && !selection.glyph ? selection.id : null;
+  const selectedNode =
+    selection?.kind === "construct" && selection.glyph === undefined ? selection.id : null;
   const timeOrigin = simulationResult?.evidence.time_origin ?? null;
   const selectedKey = selection ? glyphKey(selection) : null;
   const selectNode = (node: EntitySelection) =>

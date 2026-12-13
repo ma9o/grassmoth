@@ -108,7 +108,7 @@ export function SimulationHistory({
         <ChartFigure
           title={`${title}: category probabilities`}
           height={height}
-          note="Backend probabilities over every retained draw; gaps have no observed emissions. Reference arms are dashed."
+          {...(referenceProbabilities ? { note: "Reference dashed" } : {})}
           {...(span ? { timeline: span } : {})}
         >
           {(view) => (
@@ -171,11 +171,9 @@ export function SimulationHistory({
 export function ObservationPlots({
   modelSnapshot,
   id,
-  noteInDialogOnly = false,
 }: {
   readonly modelSnapshot: ModelSnapshot;
   readonly id: IndicatorId;
-  readonly noteInDialogOnly?: boolean;
 }) {
   const history = useObservationHistory(modelSnapshot, id);
   if (history.error) return <Hint issue>{history.error.message}</Hint>;
@@ -197,13 +195,7 @@ export function ObservationPlots({
   );
   return (
     <>
-      <ChartFigure
-        title="Prepared observations"
-        height={130}
-        note="Every prepared observation at its actual time. Horizontal marks show measurement windows, not persistence between observations."
-        noteInDialogOnly={noteInDialogOnly}
-        {...(span ? { timeline: span } : {})}
-      >
+      <ChartFigure title="Prepared observations" height={130} {...(span ? { timeline: span } : {})}>
         {(view) => (
           <DrawsChart
             label={`${data.label}: prepared observations`}

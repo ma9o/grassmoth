@@ -152,9 +152,9 @@ describe("dated intervention overlay", () => {
     const baselineMarkup = renderGraph();
     const baseline = arrows(baselineMarkup);
     const baselineConnections = specConnections(baselineMarkup);
-    // Two structural edges, one mechanism output, two carry arrows, and four measurement links.
-    expect(baseline).toHaveLength(9);
-    expect(baselineConnections).toHaveLength(9);
+    // Two structural edges, one mechanism output, two carry arrows, and two direct measurement links.
+    expect(baseline).toHaveLength(7);
+    expect(baselineConnections).toHaveLength(7);
     // Only carry arrows leave their time slice, dashed.
     expect(baseline.filter((arrow) => arrow.includes("stroke-dasharray"))).toHaveLength(2);
     expect(arrows(renderGraph({ simulation: report }))).toEqual(baseline);
@@ -243,11 +243,9 @@ describe("authored mechanism boxes", () => {
     expect(term).not.toContain("diffusion scale");
     expect(term).not.toContain('role="button"');
     const indicator = { kind: "indicator", id: reading.observation.id } as const;
-    const response = renderEquations({ ...indicator, glyph: "response" });
-    expect(response).toContain("Expected reading for outcome reading");
-    expect(response).not.toContain("treatment reading");
     const indicatorText = renderEquations(indicator);
     expect(indicatorText).toContain("outcome reading");
+    expect(indicatorText).not.toContain("treatment reading");
     expect(indicatorText).not.toContain("Expected reading");
     const exogenousText = renderEquations(
       { kind: "construct", id: baselineConstruct.id },
@@ -259,12 +257,10 @@ describe("authored mechanism boxes", () => {
     expect(exogenousText).not.toContain("outcome reading");
   });
 
-  it("renders split-node mechanism, expected-reading, and indicator boxes across actions", () => {
+  it("renders split-node mechanism and direct indicator boxes across actions", () => {
     const expectedLabels = [
       ...indexed.constructs.map((construct) => construct.name),
       "Mechanism 00000000000000000001",
-      "Expected reading for treatment reading",
-      "Expected reading for outcome reading",
       "treatment reading reading distribution",
       "outcome reading reading distribution",
       "baseline → treatment",
@@ -349,15 +345,11 @@ describe("authored mechanism boxes", () => {
     for (const box of boxes) {
       expect(box.y).toBeGreaterThan(bottom);
       expect(box.x).toBeGreaterThan(0);
-      expect(box.width).toBeLessThan(first.width);
+      expect(box.x + box.width).toBe(first.width);
       expect(box.name.join(" ")).toBe(name);
-      const fn = graph.functions.find((f) => f.glyph === box.response);
-      if (!fn) throw new Error("Missing reading function.");
-      expect(fn.y).toBeGreaterThan(first.y + first.height);
-      expect(fn.x + fn.width).toBeLessThan(first.x + box.x);
-      expect(graph.links.filter((l) => l.source === fn.id).map((l) => l.target)).toEqual([
-        box.distribution.selection.id,
-      ]);
+      expect(
+        graph.links.filter((l) => l.target === box.distribution.selection.id).map((l) => l.source),
+      ).toEqual([first.id]);
       bottom = box.y + box.height;
     }
   });
