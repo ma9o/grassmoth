@@ -64,12 +64,21 @@ export function CausalModelAssetView(props: CausalModelAssetViewProps) {
     const tick =
       props.attempts.find((entry) => entry.record.seq === focusSeq) ?? props.attempts.at(-1);
     return (
-      <div className="flex h-dvh flex-col gap-4 bg-muted/20">
-        <header className="flex-none border-b bg-card p-4">
-          <Link href="/" className="text-sm font-semibold">
+      <div className="flex h-dvh flex-col bg-background">
+        <header className="flex flex-none items-center gap-2.5 border-b border-border/80 bg-card px-4 py-2">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-[13px] font-semibold tracking-tight text-foreground hover:text-foreground/80"
+          >
+            <span aria-hidden="true" className="size-2 rounded-full bg-primary/80" />
             Grassmoth
           </Link>
-          <p className="text-sm">{props.workspaceId}</p>
+          <span aria-hidden="true" className="text-border">
+            /
+          </span>
+          <span className="rounded-md border border-border/80 bg-surface-subtle px-2 py-0.5 font-mono text-[10.5px] font-medium tracking-wider text-muted-foreground">
+            {props.workspaceId}
+          </span>
         </header>
         <VersionScrubber
           ticks={props.attempts}
@@ -79,7 +88,7 @@ export function CausalModelAssetView(props: CausalModelAssetViewProps) {
           navigation={navigation}
           onPlayhead={navigation.viewAt}
         />
-        <section className="mx-4 mb-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-card">
+        <section className="mx-3 my-2.5 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/90 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:mx-4">
           <ActionRecord
             tick={tick}
             attempts={props.attempts}
@@ -176,7 +185,7 @@ function ModelRevision({
 
   return (
     <div
-      className="flex h-dvh flex-col overflow-hidden bg-muted/20"
+      className="flex h-dvh flex-col overflow-hidden bg-background"
       onKeyDown={(event) => {
         if (event.key === "Escape" && activeComparison) {
           event.stopPropagation();
@@ -184,14 +193,23 @@ function ModelRevision({
         }
       }}
     >
-      <header className="flex flex-none flex-wrap items-center gap-x-4 gap-y-2 border-b bg-card px-4 py-3 sm:px-5">
-        <Link href="/" className="text-sm font-semibold tracking-tight">
+      <header className="flex flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/80 bg-card px-4 py-2">
+        <Link
+          href="/"
+          className="inline-flex flex-none items-center gap-1.5 text-[13px] font-semibold tracking-tight text-foreground transition-colors hover:text-foreground/75"
+        >
+          <span aria-hidden="true" className="size-2 rounded-full bg-primary/80" />
           Grassmoth
         </Link>
-        <span className="rounded-md border px-2 py-1 font-mono text-[10px] tracking-widest text-muted-foreground">
+        <span aria-hidden="true" className="flex-none text-border">
+          /
+        </span>
+        <span className="flex-none rounded-md border border-border/80 bg-surface-subtle px-2 py-0.5 font-mono text-[10.5px] font-medium tracking-wider text-muted-foreground">
           {workspaceId}
         </span>
-        <div className="w-full text-sm leading-relaxed">{question ?? "Untitled causal model"}</div>
+        <div className="min-w-0 flex-1 border-border/70 text-[12.5px] leading-snug text-foreground/90 lg:border-l lg:pl-3">
+          {question ?? "Untitled causal model"}
+        </div>
       </header>
       <VersionScrubber
         ticks={ticks}
@@ -210,17 +228,19 @@ function ModelRevision({
       />
       <main
         aria-busy={loadingRevision}
-        className="relative flex min-h-0 flex-1 p-3 lg:px-5 lg:pb-4"
+        className="relative flex min-h-0 flex-1 p-2.5 lg:px-3.5 lg:pb-3"
       >
         <WorkbenchPanes
           layoutId={`${workspaceId}:${tick?.commit_id ?? "unselected"}`}
           graph={
             <section
               aria-label="Causal graph"
-              className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-card"
+              className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/90 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
             >
-              <div className="flex min-h-11 flex-none flex-wrap items-center gap-2 border-b px-4 py-1.5">
-                <h1 className="mr-auto text-sm font-semibold">Causal model</h1>
+              <div className="flex min-h-10 flex-none flex-wrap items-center gap-2 border-b border-border/80 bg-surface-subtle/80 px-3.5 py-1">
+                <h1 className="mr-auto text-[12.5px] font-semibold tracking-[-0.01em] text-foreground">
+                  Causal model
+                </h1>
                 {activeComparison ? (
                   <ComparisonPreview
                     playhead={playhead}
@@ -294,7 +314,7 @@ function ModelRevision({
           record={
             <aside
               aria-label="Action record"
-              className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-card"
+              className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/90 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
             >
               <ActionRecord
                 tick={tick}

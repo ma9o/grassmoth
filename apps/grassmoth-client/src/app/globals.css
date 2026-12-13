@@ -6,6 +6,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface-subtle: var(--surface-subtle);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
@@ -44,55 +45,56 @@
 }
 
 :root {
-  --background: oklch(0.98 0 0);
-  --foreground: oklch(0.145 0 0);
+  --background: oklch(0.962 0.004 250);
+  --surface-subtle: oklch(0.984 0.0025 250);
+  --foreground: oklch(0.18 0.012 255);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.18 0.012 255);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.18 0.012 255);
+  --primary: oklch(0.24 0.022 255);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  --secondary: oklch(0.948 0.005 250);
+  --secondary-foreground: oklch(0.22 0.016 255);
+  --muted: oklch(0.952 0.005 250);
+  --muted-foreground: oklch(0.47 0.015 255);
+  --accent: oklch(0.948 0.006 250);
+  --accent-foreground: oklch(0.2 0.015 255);
+  --destructive: oklch(0.56 0.215 25);
   --destructive-foreground: oklch(0.98 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --border: oklch(0.885 0.006 250);
+  --input: oklch(0.875 0.007 250);
+  --ring: oklch(0.52 0.06 250);
   --radius: 0.625rem;
-  --success: oklch(0.55 0.17 150);
+  --success: oklch(0.53 0.15 152);
   --success-foreground: oklch(0.98 0 0);
-  --warning: oklch(0.75 0.15 75);
-  --warning-foreground: oklch(0.25 0.06 75);
+  --warning: oklch(0.75 0.155 75);
+  --warning-foreground: oklch(0.44 0.115 62);
   --chart-1: oklch(0.809 0.105 251.813);
   --chart-2: oklch(0.623 0.214 259.815);
   --chart-3: oklch(0.546 0.245 262.881);
   --chart-4: oklch(0.488 0.243 264.376);
   --chart-5: oklch(0.424 0.199 265.638);
   /* Chart roles: colour names a mark's arm, chain or role, never its draw number. */
-  --chart-reference: oklch(0.5 0.1 250);
-  --chart-intervened: oklch(0.6 0.17 42);
-  --chart-replicate: oklch(0.55 0.09 185);
+  --chart-reference: oklch(0.49 0.115 248);
+  --chart-intervened: oklch(0.58 0.175 40);
+  --chart-replicate: oklch(0.52 0.105 182);
   --chart-observed: var(--foreground);
-  --chart-prior: var(--muted-foreground);
-  --chart-posterior: oklch(0.48 0.13 268);
+  --chart-prior: oklch(0.45 0.024 252);
+  --chart-posterior: oklch(0.47 0.145 262);
   --chart-flagged: var(--destructive);
   --chart-warning: var(--warning);
-  --chart-grid: var(--border);
-  --chart-axis: var(--muted-foreground);
-  --chart-chain-1: oklch(0.5 0.1 250);
-  --chart-chain-2: oklch(0.6 0.17 42);
-  --chart-chain-3: oklch(0.55 0.09 185);
+  --chart-grid: oklch(0.91 0.005 250);
+  --chart-axis: oklch(0.44 0.015 255);
+  --chart-chain-1: oklch(0.49 0.115 248);
+  --chart-chain-2: oklch(0.58 0.175 40);
+  --chart-chain-3: oklch(0.52 0.105 182);
   --chart-chain-4: oklch(0.5 0.13 315);
-  --chart-added: oklch(0.58 0.14 155);
-  --chart-removed: oklch(0.57 0.2 22);
-  --chart-revised: oklch(0.68 0.15 75);
-  --edge-temporal: oklch(0.55 0 0);
-  --edge-contemporary: oklch(0.4 0 0);
+  --chart-added: oklch(0.54 0.145 155);
+  --chart-removed: oklch(0.55 0.2 22);
+  --chart-revised: oklch(0.64 0.155 68);
+  --edge-temporal: oklch(0.5 0.012 252);
+  --edge-contemporary: oklch(0.38 0.014 252);
 }
 
 /* Progress bar running indicator */
@@ -121,4 +123,30 @@
 
 body {
   font-family: var(--font-geist-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Crisp thin scrollbars inside scrollable workbench panels */
+.workbench-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: oklch(0.8 0.008 250) transparent;
+}
+
+.workbench-scroll::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.workbench-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.workbench-scroll::-webkit-scrollbar-thumb {
+  background: oklch(0.8 0.008 250);
+  border-radius: 9999px;
+}
+
+.workbench-scroll::-webkit-scrollbar-thumb:hover {
+  background: oklch(0.68 0.012 250);
 }

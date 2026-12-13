@@ -38,8 +38,12 @@ export function WorkspacesRail({
           <Link
             key={workspaceId}
             href={`/workspaces/${workspaceId}`}
-            className="block rounded-lg border bg-card px-4 py-3 font-mono text-sm font-semibold shadow-sm transition-colors hover:bg-accent/50"
+            className="group flex items-center gap-3 rounded-xl border border-border/90 bg-surface-subtle/50 px-4 py-3 font-mono text-[13px] font-semibold text-foreground shadow-[0_1px_1.5px_rgba(15,23,42,0.03)] transition-all hover:border-slate-400 hover:bg-card hover:shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none after:ml-auto after:font-sans after:text-sm after:font-normal after:text-muted-foreground after:transition-transform after:content-['→'] hover:after:translate-x-0.5 hover:after:text-foreground"
           >
+            <span
+              aria-hidden="true"
+              className="size-1.5 flex-none rounded-full bg-slate-400 transition-colors group-hover:bg-primary"
+            />
             {workspaceId}
           </Link>
         ))}

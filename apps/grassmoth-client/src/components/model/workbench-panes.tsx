@@ -25,8 +25,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-/** A collapsed pane keeps its 44px title bar inside the card's 1px border. */
-const TITLE_BAR = 46;
+/** A collapsed pane keeps its 40px title bar inside the card's 1px border. */
+const TITLE_BAR = 42;
 
 /** The edge a pane collapses toward. */
 type Edge = "top" | "bottom" | "right";
@@ -79,14 +79,14 @@ function Seam({ between }: { readonly between: "columns" | "rows" }) {
     <Separator
       className={cn(
         "group/seam flex flex-none items-center justify-center outline-none",
-        between === "columns" ? "w-3" : "h-3",
+        between === "columns" ? "w-2.5" : "h-2.5",
       )}
     >
       <span
         aria-hidden="true"
         className={cn(
-          "rounded-full bg-border transition-colors group-data-[separator=hover]/seam:bg-muted-foreground/50 group-data-[separator=active]/seam:bg-ring group-data-[separator=focus]/seam:bg-ring",
-          between === "columns" ? "h-8 w-1" : "h-1 w-8",
+          "rounded-full bg-border/90 transition-colors group-data-[separator=hover]/seam:bg-muted-foreground/60 group-data-[separator=active]/seam:bg-ring group-data-[separator=focus]/seam:bg-ring",
+          between === "columns" ? "h-9 w-1" : "h-1 w-9",
         )}
       />
     </Separator>

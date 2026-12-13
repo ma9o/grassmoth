@@ -18,14 +18,14 @@ import {
   timelineTickLabel,
 } from "@/lib/model-asset/timeline-presentation";
 import { cn } from "@/lib/utils";
-import { ACTION_STYLE, ActionMark } from "./action-mark";
+import { ACTION_STYLE, ActionLegend, ActionMark } from "./action-mark";
 import { PinToggle } from "./pin-toggle";
 
 const HOVER_INTENT_MS = 300;
 /** Sweeping across nodes must not move the contextual Compare control. */
 const COMPARE_INTENT_MS = 120;
 const COLLAPSED_TRACK = NODE_HEIGHT / 2 + 6;
-const COLLAPSED_HEIGHT = COLLAPSED_TRACK + NODE_HEIGHT / 2 + 20;
+const COLLAPSED_HEIGHT = COLLAPSED_TRACK + NODE_HEIGHT / 2 + 16;
 
 /** The column a navigation key moves focus to, or null for keys the timeline leaves alone. */
 function keyTarget(key: string, column: number, columns: number): number | null {
@@ -137,11 +137,12 @@ export function VersionScrubber({
     if (node) links.current.get(node.tick.record.seq)?.focus();
   };
 
+  const ToggleIcon = collapsed ? ChevronDown : ChevronUp;
   if (timeline.nodes.length === 0) {
     return (
       <nav
         aria-label="Action history"
-        className="flex flex-none items-center gap-4 border-b bg-card px-5 py-2.5 text-xs"
+        className="flex flex-none items-center gap-4 border-b bg-card px-5 py-2 text-xs"
       >
         <p className="text-muted-foreground">No actions yet.</p>
       </nav>
@@ -152,8 +153,10 @@ export function VersionScrubber({
     <nav
       aria-label="Action history"
       className={cn(
-        "grid flex-none border-b bg-card",
-        collapsed ? "grid-cols-[40px_minmax(0,1fr)]" : "grid-cols-[96px_minmax(0,1fr)]",
+        "grid flex-none border-b border-border/80 bg-surface-subtle/60",
+        collapsed
+          ? "grid-cols-[38px_minmax(0,1fr)] xl:grid-cols-[38px_minmax(0,1fr)_auto]"
+          : "grid-cols-[96px_minmax(0,1fr)]",
       )}
       onPointerLeave={() => setFocusSeq(null)}
       onBlur={(event) => {
@@ -173,7 +176,7 @@ export function VersionScrubber({
         </span>
       )}
       <div
-        className="relative col-start-1 row-start-1 border-r border-border/60 bg-muted/20"
+        className="relative col-start-1 row-start-1 border-r border-border/70 bg-surface-subtle"
         style={{ height }}
       >
         <button
@@ -182,7 +185,7 @@ export function VersionScrubber({
           aria-expanded={!collapsed}
           aria-controls={timelineId}
           title={collapsed ? "Expand timeline" : "Collapse timeline"}
-          className="absolute top-1.5 left-1.5 flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-ring"
+          className="absolute top-1.5 left-1.5 flex size-6.5 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-ring"
           onClick={() => {
             cancelIntents();
             setHoverSeq(null);
@@ -191,11 +194,7 @@ export function VersionScrubber({
             setCollapsed((value) => !value);
           }}
         >
-          {collapsed ? (
-            <ChevronDown size={16} aria-hidden="true" />
-          ) : (
-            <ChevronUp size={16} aria-hidden="true" />
-          )}
+          <ToggleIcon size={15} aria-hidden="true" />
         </button>
         {!collapsed &&
           layout.lanes.map((lane) => (
@@ -211,7 +210,7 @@ export function VersionScrubber({
       <div
         id={timelineId}
         ref={viewport}
-        className="col-start-2 row-start-1 min-w-0 overflow-x-auto overflow-y-hidden"
+        className="workbench-scroll col-start-2 row-start-1 min-w-0 overflow-x-auto overflow-y-hidden bg-card/85"
       >
         <div className="relative min-w-full" style={{ width: layout.width, height }}>
           {[selectedNode, hoverNode].map(
@@ -221,8 +220,8 @@ export function VersionScrubber({
                   key={node.tick.record.seq}
                   aria-hidden="true"
                   className={cn(
-                    "absolute inset-y-1 rounded-md",
-                    node === selectedNode ? "bg-muted/70" : "bg-muted/35",
+                    "absolute inset-y-1 rounded-md transition-colors",
+                    node === selectedNode ? "bg-accent/85" : "bg-accent/45",
                   )}
                   style={{ left: timelinePoint(layout, node).x - PITCH / 2 + 4, width: PITCH - 8 }}
                 />
@@ -240,7 +239,7 @@ export function VersionScrubber({
                 x2="100%"
                 y1={COLLAPSED_TRACK}
                 y2={COLLAPSED_TRACK}
-                className="stroke-slate-300"
+                className="stroke-border"
                 strokeWidth={1.25}
               />
             ) : (
@@ -308,10 +307,11 @@ export function VersionScrubber({
                   data-compared={compared || undefined}
                   title={`${label}\n${new Date(node.tick.record.ts).toLocaleString()}${error ? `\n${error}` : ""}`}
                   className={cn(
-                    "absolute flex cursor-pointer items-center gap-2 rounded-md border bg-card pr-8 pl-2 text-left whitespace-nowrap shadow-xs transition-[border-color,background-color,box-shadow] outline-none hover:border-slate-400 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                    current && "border-slate-600 ring-1 ring-slate-600",
+                    "absolute flex cursor-pointer items-center gap-1.5 rounded-md border border-border/90 bg-card pr-7 pl-2 text-left whitespace-nowrap shadow-[0_1px_1.5px_rgba(15,23,42,0.04)] transition-[border-color,background-color,box-shadow] outline-none hover:border-slate-400 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
+                    current &&
+                      "border-primary/80 bg-card ring-1 ring-primary/80 shadow-[0_1px_3px_rgba(15,23,42,0.1)]",
                     compared && "border-amber-600 ring-1 ring-amber-600",
-                    node.failed && "border-red-300 bg-red-50",
+                    node.failed && "border-red-300 bg-red-50/90",
                   )}
                   style={{
                     left: point.x - NODE_WIDTH / 2,
@@ -349,8 +349,18 @@ export function VersionScrubber({
                   }}
                   onKeyDown={(event) => moveFocus(event, node.column)}
                 >
-                  <ActionMark icon={style.icon} color={style.color} failed={node.failed} />
-                  <span className={cn("font-mono text-[11px]", current && "font-semibold")}>
+                  <ActionMark
+                    icon={style.icon}
+                    color={style.color}
+                    failed={node.failed}
+                    size={14}
+                  />
+                  <span
+                    className={cn(
+                      "font-mono text-[11px] tracking-[-0.01em]",
+                      current ? "font-semibold text-foreground" : "text-foreground/85",
+                    )}
+                  >
                     {node.tick.commit_id.slice(0, 7)}
                   </span>
                 </Link>
@@ -374,7 +384,7 @@ export function VersionScrubber({
                   className="absolute flex h-4 items-center justify-center gap-2 text-[10px] leading-3"
                   style={{
                     left: point.x - NODE_WIDTH / 2,
-                    top: track + NODE_HEIGHT / 2 + 4,
+                    top: track + NODE_HEIGHT / 2 + 1,
                     width: NODE_WIDTH,
                   }}
                 >
@@ -388,8 +398,8 @@ export function VersionScrubber({
                       onBlur={compare?.onEndPreview}
                       onClick={() => compare?.onKeep(comparison)}
                       className={cn(
-                        "cursor-pointer rounded bg-card px-1 underline-offset-2 hover:underline focus-visible:outline-ring",
-                        compared ? "text-amber-900" : "text-muted-foreground",
+                        "cursor-pointer rounded bg-card/95 px-1.5 font-medium underline-offset-2 hover:underline focus-visible:outline-ring",
+                        compared ? "text-amber-800" : "text-muted-foreground hover:text-foreground",
                       )}
                     >
                       Compare
@@ -401,17 +411,13 @@ export function VersionScrubber({
           })}
         </div>
       </div>
-      <ul
-        aria-label="Timeline symbol legend"
-        className="col-span-2 row-start-2 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border/40 px-4 py-2 text-[11px] text-muted-foreground"
-      >
-        {Object.entries(ACTION_STYLE).map(([action, style]) => (
-          <li key={action} className="flex items-center gap-1.5">
-            <ActionMark icon={style.icon} color={style.color} />
-            <span className="font-mono">{action}</span>
-          </li>
-        ))}
-      </ul>
+      <ActionLegend
+        className={
+          collapsed
+            ? "col-span-2 row-start-2 border-t border-border/60 py-1.5 xl:col-span-1 xl:col-start-3 xl:row-start-1 xl:border-t-0 xl:border-l xl:py-0"
+            : "col-span-2 row-start-2 border-t border-border/60 py-1.5"
+        }
+      />
     </nav>
   );
 }
