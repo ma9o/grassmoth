@@ -14,7 +14,6 @@ if TYPE_CHECKING:
     from grassmoth.models.ssm.inference.targets.sequential import SequentialObservationRuntime
 
 from functools import partial
-from typing import cast
 
 import jax
 import jax.numpy as jnp
@@ -23,11 +22,15 @@ from grassmoth.models.ssm.inference.samplers.particle.guided_random import (
     _threefry,
     _uniform_bits,
     conditional_rotation,
+    search_cdf_pallas,
 )
 from grassmoth.models.ssm.inference.samplers.particle.marginal_mixture import (
     _diagonal_integral_terms,
 )
-from grassmoth.models.ssm.inference.samplers.particle.persistent_launch import persistent_warps
+from grassmoth.models.ssm.inference.samplers.particle.persistent_launch import (
+    call_chain_pallas,
+    persistent_warps,
+)
 
 
 def correct_label(prior: jax.Array, gathered: jax.Array, _ungathered: jax.Array) -> jax.Array:
@@ -303,24 +306,13 @@ def persistent_forward(
             source = (p + rotation) % count
             source_value = pt.load(weights.at[offset, chain, source])
             uniforms = draw(index, 1, source)
-
-            def search(_, bounds):
-                low, high = bounds
-                mid = (low + high) // 2
-                cv = pt.load(cumulative.at[chain, jnp.minimum(mid, count - 1)])
-                right = (mid < count) & (cv <= uniforms)
-                return jnp.where(right, mid + 1, low), jnp.where(right, high, mid)
-
-            low, _ = jax.lax.fori_loop(
-                0,
-                count.bit_length(),
-                search,
-                (jnp.zeros((count,), jnp.int32), jnp.full((count,), count, jnp.int32)),
+            replacements = search_cdf_pallas(
+                lambda idx: pt.load(cumulative.at[chain, idx]), uniforms, count, count
             )
             ancestor = jnp.where(
                 draw(index, 0, source) < jnp.exp(source_value - maximum),
                 source,
-                jnp.minimum(low, count - 1),
+                replacements,
             )
             ancestor = jnp.where(p == 0, 0, ancestor).astype(jnp.int32)
             masses = pt.load(running.at[chain, ancestor[:, None], k[None, :]])
@@ -395,28 +387,9 @@ def persistent_forward(
             name="persistent_exact_forward",
         )(*args)[:6]
 
-    def dispatch(*args):
-        return jax.lax.platform_dependent(
-            *args, cpu=partial(run, interpret=True), cuda=partial(run, interpret=False)
-        )
-
-    @jax.custom_batching.custom_vmap
-    def call(*args):
-        values = tuple(jnp.expand_dims(a, 1 if t else 0) for a, t in zip(args, timed, strict=True))
-        return tuple(jnp.squeeze(a, axis=1) for a in dispatch(*values))
-
-    @call.def_vmap
-    def batch(chains, mapped, *args):
-        values = tuple(
-            a if m else jnp.broadcast_to(a, (chains, *a.shape))
-            for a, m in zip(args, mapped, strict=True)
-        )
-        values = tuple(
-            jnp.swapaxes(a, 0, 1) if t else a for a, t in zip(values, timed, strict=True)
-        )
-        return tuple(jnp.swapaxes(a, 0, 1) for a in dispatch(*values)), (True,) * 6
-
-    tail, weights, scores, ancestors, centers, observed = call(*arguments)
+    tail, weights, scores, ancestors, centers, observed = call_chain_pallas(
+        run, arguments, timed, output_count=6, time_major_outputs=True
+    )
     observed = (
         observed[..., None]
         if keep_observations
@@ -425,7 +398,4 @@ def persistent_forward(
     if not record_trace:
         ancestors = jnp.empty((steps - 1, 0), dtype=jnp.int32)
         centers = jnp.empty((steps - 1, 0, dimension), dtype=dtype)
-    return cast(
-        "tuple[jax.Array, jax.Array, jax.Array, None, jax.Array, jax.Array, jax.Array]",
-        (tail, weights, scores, None, ancestors, centers, observed),
-    )
+    return (tail, weights, scores, None, ancestors, centers, observed)

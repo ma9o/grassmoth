@@ -192,6 +192,20 @@ def prepare_block_geometry(
     return jax.vmap(prepare)(proposals, starts)
 
 
+def sample_auxiliary_path(
+    ctx: SmootherContext, reference: jax.Array, key: jax.Array
+) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """Draw the auxiliary path u ~ N(reference, delta/2) on free coordinates."""
+    free = ctx.latent_free_mask
+    variance = jnp.broadcast_to(ctx.amala_delta.reshape((ctx.num_steps, -1)), reference.shape) / 2
+    auxiliary = reference + jnp.where(
+        free,
+        jnp.sqrt(variance) * jax.random.normal(key, reference.shape, reference.dtype),
+        0.0,
+    )
+    return free, variance, auxiliary
+
+
 def blocked_kalman_step(
     target: ParticleTarget,
     ctx: SmootherContext,
@@ -205,13 +219,7 @@ def blocked_kalman_step(
     label_key, shift_key, auxiliary_key, colour_key = jax.random.split(key, 4)
     label = jax.random.categorical(label_key, ctx.score_labels(reference).log_probs)
     context = jax.tree.map(lambda value: value[label], ctx.contexts)
-    free = ctx.latent_free_mask
-    variance = jnp.broadcast_to(ctx.amala_delta.reshape((ctx.num_steps, -1)), reference.shape) / 2
-    auxiliary = reference + jnp.where(
-        free,
-        jnp.sqrt(variance) * jax.random.normal(auxiliary_key, reference.shape, reference.dtype),
-        0.0,
-    )
+    free, variance, auxiliary = sample_auxiliary_path(ctx, reference, auxiliary_key)
     point = target.replay_path(context, auxiliary)
     curvature = linearize_path(target, context, point, log_precisions)
     raw = curvature.proposal_terms(target, context, point)

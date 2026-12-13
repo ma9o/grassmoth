@@ -1,8 +1,16 @@
 """Launch choices for the exact point-program time loops."""
 
-from typing import Annotated, Literal
+from __future__ import annotations
 
+from functools import partial
+from typing import TYPE_CHECKING, Annotated, Literal, cast
+
+import jax
+import jax.numpy as jnp
 from pydantic import Field
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 PERSISTENT_WIDE_ENTRIES: Annotated[
     int,
@@ -83,3 +91,56 @@ def compiled_point_workload(particles: int, labels: int, dimension: int) -> bool
     """Statically retain the existing kernels above the bounded compilation envelope."""
     padded = 1 << max(dimension - 1, 0).bit_length()
     return particles * labels * padded <= PERSISTENT_PROGRAM_ENTRIES
+
+
+def call_chain_pallas(
+    run: Callable[..., tuple[jax.Array, ...]],
+    arguments: tuple[jax.Array, ...],
+    time_axes: tuple[bool, ...],
+    *,
+    output_count: int,
+    time_major_outputs: bool = False,
+) -> tuple[jax.Array, ...]:
+    """Dispatch a chain-grid Pallas kernel across CPU interpret, CUDA, and vmap."""
+
+    def dispatch(*args: jax.Array) -> tuple[jax.Array, ...]:
+        return cast(
+            "tuple[jax.Array, ...]",
+            jax.lax.platform_dependent(
+                *args,
+                cpu=partial(run, interpret=True),
+                cuda=partial(run, interpret=False),
+            ),
+        )
+
+    @jax.custom_batching.custom_vmap
+    def call(*args: jax.Array) -> tuple[jax.Array, ...]:
+        expanded = tuple(
+            jnp.expand_dims(value, 1 if timed else 0)
+            for value, timed in zip(args, time_axes, strict=True)
+        )
+        outputs = dispatch(*expanded)
+        return (
+            tuple(jnp.squeeze(value, axis=1) for value in outputs)
+            if time_major_outputs
+            else tuple(value[0] for value in outputs)
+        )
+
+    @call.def_vmap
+    def batch(
+        chains: int, mapped: tuple[bool, ...], *args: jax.Array
+    ) -> tuple[tuple[jax.Array, ...], tuple[bool, ...]]:
+        values = tuple(
+            value if is_mapped else jnp.broadcast_to(value, (chains, *value.shape))
+            for value, is_mapped in zip(args, mapped, strict=True)
+        )
+        values = tuple(
+            jnp.swapaxes(value, 0, 1) if timed else value
+            for value, timed in zip(values, time_axes, strict=True)
+        )
+        outputs = dispatch(*values)
+        if time_major_outputs:
+            outputs = tuple(jnp.swapaxes(value, 0, 1) for value in outputs)
+        return outputs, (True,) * output_count
+
+    return cast("tuple[jax.Array, ...]", call(*arguments))

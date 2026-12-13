@@ -29,7 +29,10 @@ import jax
 import jax.numpy as jnp
 from jax.scipy.special import logsumexp
 
-from grassmoth.models.ssm.inference.samplers.particle.blocked_kalman import blocked_kalman_step
+from grassmoth.models.ssm.inference.samplers.particle.blocked_kalman import (
+    blocked_kalman_step,
+    sample_auxiliary_path,
+)
 from grassmoth.models.ssm.inference.samplers.particle.contract import (
     ParticleSmootherResult,
     SmootherContext,
@@ -136,13 +139,7 @@ def _auxiliary_kalman_step(
         )
         return blocked if record_trace else blocked.result
     auxiliary_key, sampling_key, acceptance_key = jax.random.split(key, 3)
-    free = ctx.latent_free_mask
-    variance = jnp.broadcast_to(ctx.amala_delta.reshape((ctx.num_steps, -1)), reference.shape) / 2
-    auxiliary = reference + jnp.where(
-        free,
-        jnp.sqrt(variance) * jax.random.normal(auxiliary_key, reference.shape, reference.dtype),
-        0.0,
-    )
+    free, variance, auxiliary = sample_auxiliary_path(ctx, reference, auxiliary_key)
     move = auxiliary_kalman_move(
         target, ctx, guide, reference, auxiliary, variance, sampling_key, log_precisions
     )

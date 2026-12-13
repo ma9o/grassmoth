@@ -14,6 +14,7 @@ from grassmoth.models.ssm.inference.samplers.particle.math import (
     _masked_normal_log_prob,
     label_logsumexp,
 )
+from grassmoth.models.ssm.inference.samplers.particle.persistent_launch import call_chain_pallas
 from grassmoth.models.ssm.inference.samplers.particle.point_program import (
     CompiledPointKernels,
     PointKernelRoute,
@@ -47,8 +48,6 @@ def _backward_from_moments(
     products outside the sequential traversal. The origin cancels in differences
     and keeps float32 products independent of a large absolute state location.
     """
-    from functools import partial
-
     from jax.experimental import pallas as pl
     from jax.experimental.pallas import triton as pltriton
 
@@ -211,45 +210,24 @@ def _backward_from_moments(
             name="exact_backward_from_time_major_moments",
         )(*args)
 
-    def dispatch(*args):
-        return jax.lax.platform_dependent(
-            *args, cpu=partial(run, interpret=True), cuda=partial(run, interpret=False)
-        )
-
     timed = (True, True, True, True, True, False, True, False, True, False, False)
-
-    @jax.custom_batching.custom_vmap
-    def call(*args):
-        values = tuple(
-            jnp.expand_dims(value, 1 if time_axis else 0)
-            for value, time_axis in zip(args, timed, strict=True)
-        )
-        return tuple(value[0] for value in dispatch(*values))
-
-    @call.def_vmap
-    def batch(chains, batched, *args):
-        values = tuple(
-            value if mapped else jnp.broadcast_to(value, (chains, *value.shape))
-            for value, mapped in zip(args, batched, strict=True)
-        )
-        values = tuple(
-            jnp.swapaxes(value, 0, 1) if time_axis else value
-            for value, time_axis in zip(values, timed, strict=True)
-        )
-        return dispatch(*values), (True, True)
-
-    result = call(
-        means,
-        points,
-        whiteners,
-        normalizers,
-        weights,
-        first_scores,
-        scores,
-        first_observations,
-        observations,
-        gumbels,
-        last,
+    result = call_chain_pallas(
+        run,
+        (
+            means,
+            points,
+            whiteners,
+            normalizers,
+            weights,
+            first_scores,
+            scores,
+            first_observations,
+            observations,
+            gumbels,
+            last,
+        ),
+        timed,
+        output_count=2,
     )
     return cast("tuple[jax.Array, jax.Array]", result)
 

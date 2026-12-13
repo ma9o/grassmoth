@@ -13,6 +13,7 @@ from grassmoth.models.ssm.inference.samplers.particle.guided_random import (
     _threefry,
     _uniform_bits,
     conditional_rotation,
+    search_cdf_pallas,
 )
 from grassmoth.models.ssm.inference.samplers.particle.marginal_mixture import (
     _diagonal_integral_terms,
@@ -189,20 +190,9 @@ def diagonal_mixture_tail(
             else pt.load(replacement_ref.at[noise_index, source])
         )
 
-        def search_step(_, bounds):
-            lower, upper = bounds
-            middle = (lower + upper) // 2
-            value = pt.load(cumulative_out.at[jnp.minimum(middle, count - 1)])
-            right = (middle < count) & (value <= replacement_noise)
-            return jnp.where(right, middle + 1, lower), jnp.where(right, upper, middle)
-
-        lower, _ = jax.lax.fori_loop(
-            0,
-            count.bit_length(),
-            search_step,
-            (jnp.zeros((block,), dtype=jnp.int32), jnp.full((block,), count, dtype=jnp.int32)),
+        replacements = search_cdf_pallas(
+            lambda idx: pt.load(cumulative_out.at[idx]), replacement_noise, count, block
         )
-        replacements = jnp.minimum(lower, count - 1)
         ancestors = jnp.where(
             survival_noise < jnp.exp(chosen_logits - maximum), source, replacements
         )

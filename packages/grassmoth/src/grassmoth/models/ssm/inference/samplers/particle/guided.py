@@ -81,6 +81,7 @@ from grassmoth.models.ssm.inference.samplers.particle.guided_random import (
     killing_draws,
     particle_normal,
     particle_uniform,
+    search_cdf_pallas,
 )
 from grassmoth.models.ssm.inference.samplers.particle.guided_selection import (
     PathSelector,
@@ -184,20 +185,9 @@ def _killing_fused(
         if not interpret:
             plt.debug_barrier()
 
-        def search_step(_, bounds):
-            lower, upper = bounds
-            middle = (lower + upper) // 2
-            value = plt.load(cumulative_ref.at[jnp.minimum(middle, count - 1)])
-            right = (middle < count) & (value <= replacement_noise)
-            return jnp.where(right, middle + 1, lower), jnp.where(right, upper, middle)
-
-        lower, _ = jax.lax.fori_loop(
-            0,
-            count.bit_length(),
-            search_step,
-            (jnp.zeros((block,), dtype=jnp.int32), jnp.full((block,), count, dtype=jnp.int32)),
+        replacements = search_cdf_pallas(
+            lambda idx: plt.load(cumulative_ref.at[idx]), replacement_noise, count, block
         )
-        replacements = jnp.minimum(lower, count - 1)
         indices = jnp.where(survival_noise < jnp.exp(chosen_logits - maximum), source, replacements)
         indices = jnp.where(p == 0, 0, indices).astype(jnp.int32)
         plt.store(output_ref.at[p], indices, mask=p < count)

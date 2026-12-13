@@ -12,7 +12,6 @@ if TYPE_CHECKING:
     from grassmoth.models.ssm.inference.samplers.particle.scalar_program import ScalarTensor
     from grassmoth.models.ssm.inference.targets.sequential import SequentialObservationRuntime
 
-from functools import partial
 from typing import cast
 
 import jax
@@ -23,7 +22,10 @@ from grassmoth.models.ssm.inference.samplers.particle.guided_random import (
     _threefry,
     _uniform_bits,
 )
-from grassmoth.models.ssm.inference.samplers.particle.persistent_launch import persistent_warps
+from grassmoth.models.ssm.inference.samplers.particle.persistent_launch import (
+    call_chain_pallas,
+    persistent_warps,
+)
 
 
 def observe_point(
@@ -182,28 +184,7 @@ def streamed_backward(
             name="streamed_exact_backward",
         )(*args)
 
-    def dispatch(*args):
-        return jax.lax.platform_dependent(
-            *args, cpu=partial(run, interpret=True), cuda=partial(run, interpret=False)
-        )
-
-    @jax.custom_batching.custom_vmap
-    def call(*args):
-        expanded = tuple(
-            jnp.expand_dims(a, 1 if timed else 0) for a, timed in zip(args, time_axes, strict=True)
-        )
-        return tuple(a[0] for a in dispatch(*expanded))
-
-    @call.def_vmap
-    def batch(chains, batched, *args):
-        values = tuple(
-            a if mapped else jnp.broadcast_to(a, (chains, *a.shape))
-            for a, mapped in zip(args, batched, strict=True)
-        )
-        values = tuple(
-            jnp.swapaxes(a, 0, 1) if timed else a
-            for a, timed in zip(values, time_axes, strict=True)
-        )
-        return dispatch(*values), (True, True)
-
-    return cast("tuple[jax.Array, jax.Array]", call(*arguments))
+    return cast(
+        "tuple[jax.Array, jax.Array]",
+        call_chain_pallas(run, arguments, time_axes, output_count=2),
+    )

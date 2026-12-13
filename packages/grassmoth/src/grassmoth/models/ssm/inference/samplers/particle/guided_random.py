@@ -13,6 +13,8 @@ from pydantic import Field
 from grassmoth.models.ssm.inference.samplers.particle.math import TRITON_NUM_WARPS
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from jax.typing import DTypeLike
 
 
@@ -191,40 +193,63 @@ def _point_pallas(
     )
 
 
-def particle_uniform(key: jax.Array, shape: tuple[int, ...], dtype: DTypeLike) -> jax.Array:
-    """Uniform particle noise, with the native CPU implementation and dtype."""
+def _particle_draw(
+    key: jax.Array,
+    shape: tuple[int, ...],
+    dtype: DTypeLike,
+    *,
+    kind: Literal["uniform", "normal", "gumbel"],
+    cpu_fn: Callable[..., jax.Array],
+) -> jax.Array:
     return cast(
         "jax.Array",
         jax.lax.platform_dependent(
             key,
-            cpu=partial(jax.random.uniform, shape=shape, dtype=dtype),
-            cuda=partial(_point_pallas, shape=shape, dtype=dtype, kind="uniform"),
+            cpu=partial(cpu_fn, shape=shape, dtype=dtype),
+            cuda=partial(_point_pallas, shape=shape, dtype=dtype, kind=kind),
         ),
     )
+
+
+def particle_uniform(key: jax.Array, shape: tuple[int, ...], dtype: DTypeLike) -> jax.Array:
+    """Uniform particle noise, with the native CPU implementation and dtype."""
+    return _particle_draw(key, shape, dtype, kind="uniform", cpu_fn=jax.random.uniform)
 
 
 def particle_normal(key: jax.Array, shape: tuple[int, ...], dtype: DTypeLike) -> jax.Array:
     """Normal particle noise, with the native CPU implementation and dtype."""
-    return cast(
-        "jax.Array",
-        jax.lax.platform_dependent(
-            key,
-            cpu=partial(jax.random.normal, shape=shape, dtype=dtype),
-            cuda=partial(_point_pallas, shape=shape, dtype=dtype, kind="normal"),
-        ),
-    )
+    return _particle_draw(key, shape, dtype, kind="normal", cpu_fn=jax.random.normal)
 
 
 def particle_gumbel(key: jax.Array, shape: tuple[int, ...], dtype: DTypeLike) -> jax.Array:
     """Gumbel particle noise, with the native CPU implementation and dtype."""
-    return cast(
-        "jax.Array",
-        jax.lax.platform_dependent(
-            key,
-            cpu=partial(jax.random.gumbel, shape=shape, dtype=dtype),
-            cuda=partial(_point_pallas, shape=shape, dtype=dtype, kind="gumbel"),
-        ),
+    return _particle_draw(key, shape, dtype, kind="gumbel", cpu_fn=jax.random.gumbel)
+
+
+def search_cdf_pallas(
+    load_cdf: Callable[[jax.Array], jax.Array],
+    uniforms: jax.Array,
+    count: int,
+    block: int,
+) -> jax.Array:
+    """Invert a monotone Pallas CDF buffer with fixed-depth binary search."""
+
+    def search_step(
+        _step: jax.Array, bounds: tuple[jax.Array, jax.Array]
+    ) -> tuple[jax.Array, jax.Array]:
+        lower, upper = bounds
+        middle = (lower + upper) // 2
+        value = load_cdf(jnp.minimum(middle, count - 1))
+        right = (middle < count) & (value <= uniforms)
+        return jnp.where(right, middle + 1, lower), jnp.where(right, upper, middle)
+
+    lower, _ = jax.lax.fori_loop(
+        0,
+        count.bit_length(),
+        search_step,
+        (jnp.zeros((block,), dtype=jnp.int32), jnp.full((block,), count, dtype=jnp.int32)),
     )
+    return jnp.minimum(lower, count - 1)
 
 
 def conditional_rotation(selected, survival_at_selected, coin):
