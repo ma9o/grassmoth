@@ -317,14 +317,14 @@ async def finalize_measurements_activity(
         plan = MeasurementsFile.model_validate(_read_json(activity_input.plan_ref))
         chunk_specs = plan.chunks
         results_by_worker = {result.worker_id: result for result in activity_input.chunk_results}
-        extracted = list(plan.empty_output.extracted())
+        extracted = list(plan.empty_output.extractions)
         for chunk_spec in chunk_specs:
             result = results_by_worker[chunk_spec.worker_id]
             if result.status == "completed":
                 extracted.extend(
                     WorkerOutput.model_validate(
                         {"extractions": _read_json(result.result_ref)["extractions"]}
-                    ).extracted()
+                    ).extractions
                 )
 
         preparation = plan.preparation

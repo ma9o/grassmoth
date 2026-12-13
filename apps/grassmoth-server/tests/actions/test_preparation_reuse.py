@@ -20,9 +20,9 @@ from grassmoth.artifacts.observations.preparation import (
     SemanticExtractionSpec,
 )
 from grassmoth.artifacts.observations.spec import AuthoredObservationSpec, NumericMeasurement
+from grassmoth.public import ExtractedValue
 from grassmoth_server.actions.contracts.preparation import FilePreparationSpec, FileSourceRef
 from grassmoth_server.actions.prepare_data.context import extraction_context
-from grassmoth_server.actions.prepare_data.worker_output import WindowExtraction
 from grassmoth_server.actions.temporal.extraction.activities import (
     finalize_extraction_chunk_activity,
     plan_measurements_activity,
@@ -154,7 +154,7 @@ def test_extraction_cache_is_shared_and_only_changed_effective_requests_miss(tmp
             == storage.read_json(completed.result_ref)["extractions"]
         )
         assert (
-            TypeAdapter(list[WindowExtraction])
+            TypeAdapter(list[ExtractedValue])
             .validate_python(storage.read_json(again.result_ref)["extractions"])[0]
             .value
             == 7
@@ -226,9 +226,7 @@ def test_span_keeps_complete_windows_and_never_fills_from_excluded_history():
     assert windows == [["2026-01-03T00:00:00"]]
     assert len(texts) == 1
     assert empty_output.extractions == (
-        WindowExtraction(
-            indicator_id="indicator:x", window_start="2026-01-02T00:00:00", value=None
-        ),
+        ExtractedValue(indicator_id="indicator:x", window_start="2026-01-02T00:00:00", value=None),
     )
     assert prepared_time_origin(pl.DataFrame(), date(2026, 1, 2)) == datetime(
         2026, 1, 2, tzinfo=UTC

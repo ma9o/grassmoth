@@ -118,7 +118,7 @@ def test_computed_and_semantic_extraction_preserve_the_same_subject_after_rename
         )
         assert errors == []
         assert worker is not None
-        semantic = extracted_rows(worker.extracted())
+        semantic = extracted_rows(worker.extractions)
         assert semantic["indicator_id"].to_list() == ["indicator:mood"]
         outputs.append(
             annotate_observation_rows(

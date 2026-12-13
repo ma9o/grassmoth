@@ -58,17 +58,14 @@ def prepare_semantic_chunks(
     max_events_per_window: int,
 ) -> tuple[list[str], list[list[str]], list[MeasurementContext], WorkerOutput]:
     """Plan requests with source values; empty windows yield deterministic null rows."""
-    from grassmoth.public import support_windows
+    from grassmoth.public import ExtractedValue, support_windows
     from grassmoth_server.actions.prepare_data.window_text import format_window_chunk
-    from grassmoth_server.actions.prepare_data.worker_output import (
-        WindowExtraction,
-        WorkerOutput,
-    )
+    from grassmoth_server.actions.prepare_data.worker_output import WorkerOutput
 
     chunk_texts: list[str] = []
     chunk_window_starts: list[list[str]] = []
     chunk_contexts: list[MeasurementContext] = []
-    empty_extractions: list[WindowExtraction] = []
+    empty_extractions: list[ExtractedValue] = []
 
     semantic_inds = (
         ind for ind in measurement_structure.indicators if ind.extraction.kind == "semantic"
@@ -106,7 +103,7 @@ def prepare_semantic_chunks(
             window_start, events = window
             if not any(events[column].count() for column in value_cols if column in events.columns):
                 empty_extractions.append(
-                    WindowExtraction(
+                    ExtractedValue(
                         indicator_id=indicator.observation.id, window_start=window_start, value=None
                     )
                 )

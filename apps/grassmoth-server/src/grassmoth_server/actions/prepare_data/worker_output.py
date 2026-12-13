@@ -7,7 +7,6 @@ from pydantic import Field, ValidationError
 
 from grassmoth.public import (
     ExtractedValue,
-    IndicatorId,
     MeasurementDtype,
     Value,
     normalize_level_label,
@@ -15,36 +14,13 @@ from grassmoth.public import (
 from grassmoth_server.actions.prepare_data.context import MeasurementContext
 
 
-class WindowExtraction(Value):
-    """A single extracted observation for an indicator within a support window."""
-
-    window_start: str = Field(
-        description="The support-window start time (e.g. '2024-01-15T00:00:00')"
-    )
-    indicator_id: IndicatorId = Field(description="Persistent identity of the indicator")
-    value: int | float | bool | str | None = Field(
-        description="Extracted value of the correct datatype"
-    )
-
-
 class WorkerOutput(Value):
     """Complete output from a worker processing a chunk of support windows."""
 
-    extractions: tuple[WindowExtraction, ...] = Field(
+    extractions: tuple[ExtractedValue, ...] = Field(
         default_factory=tuple,
         description="Extracted observations for indicators (one per support window per indicator)",
     )
-
-    def extracted(self) -> tuple[ExtractedValue, ...]:
-        """The validated values as prepare_data receives them."""
-        return tuple(
-            ExtractedValue(
-                window_start=extraction.window_start,
-                indicator_id=extraction.indicator_id,
-                value=extraction.value,
-            )
-            for extraction in self.extractions
-        )
 
 
 def _check_dtype_match(value: object, expected_dtype: MeasurementDtype) -> bool:
@@ -115,7 +91,7 @@ def validate_worker_output(
     expected_window_start_set = set(expected_window_starts) if expected_window_starts else None
 
     # Validate each extraction
-    valid_extractions: list[WindowExtraction] = []
+    valid_extractions: list[ExtractedValue] = []
     seen_pairs: set[tuple[str, str]] = set()
 
     for i, ext_data in enumerate(extractions):
@@ -124,14 +100,18 @@ def validate_worker_output(
             continue
 
         try:
-            ext = WindowExtraction.model_validate(
+            ext = WorkerOutput.model_validate(
                 {
-                    "window_start": ext_data.get("window_start", "<missing>"),
-                    "indicator_id": ext_data.get("indicator_id", "<missing>"),
-                    "value": ext_data.get("value"),
+                    "extractions": (
+                        {
+                            "window_start": ext_data.get("window_start", "<missing>"),
+                            "indicator_id": ext_data.get("indicator_id", "<missing>"),
+                            "value": ext_data.get("value"),
+                        },
+                    )
                 },
                 strict=True,
-            )
+            ).extractions[0]
         except ValidationError as exc:
             errors.append(f"extractions[{i}]: {exc}")
             continue
@@ -200,7 +180,7 @@ def validate_worker_output(
             value = ordinal_code
 
         valid_extractions.append(
-            WindowExtraction(
+            ExtractedValue(
                 window_start=ext.window_start, indicator_id=ext.indicator_id, value=value
             )
         )

@@ -255,6 +255,6 @@ def test_declared_categorical_codebook_validates_and_encodes_normalized_labels(
     assert errors == []
     assert output is not None
     rows = annotate_observation_rows(
-        extracted_rows(output.extracted()), preparation.observation_schema()
+        extracted_rows(output.extractions), preparation.observation_schema()
     )
     assert materialize_panel(rows, preparation)["value"].to_list() == [expected_code]
