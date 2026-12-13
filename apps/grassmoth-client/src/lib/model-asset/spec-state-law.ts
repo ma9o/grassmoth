@@ -135,13 +135,17 @@ export function stateLawPlot(
   const uses = coefficientUses([mean, scale, df].filter((c) => c !== undefined));
   const step = model.time.step;
   const stepScale = initial ? 1 : Math.sqrt(durationDays(step));
+  const exact = scale?.value === 0;
   const widthLabel =
     typeof scale?.value === "number" ? formatSignificant(scale.value * stepScale) : "σ";
   const args = [initial ? operandLabel(mean, "μ") : "0", widthLabel];
   if (student) args.unshift(operandLabel(df, "ν"));
+  const family = exact
+    ? `Delta(${initial ? operandLabel(mean, "μ") : "0"})`
+    : `${student ? "StudentT" : "Normal"}(${args.join(", ")})`;
   return {
     label: initial ? "Initial law" : `Step noise · ${step}`,
-    family: `${student ? "StudentT" : "Normal"}(${args.join(", ")})`,
+    family,
     uses,
     shape: projectPlot(() => {
       if (!scale || (initial && !mean) || (student && !df)) {

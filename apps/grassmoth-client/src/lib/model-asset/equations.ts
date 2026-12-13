@@ -313,6 +313,12 @@ export function readingLine(
       return direct("mean", law.mean);
     }
     case "StudentT": {
+      const fixedDf =
+        (law.df.kind === "literal" || law.df.kind === "coefficient") &&
+        typeof law.df.value === "number"
+          ? law.df.value
+          : null;
+      if (fixedDf !== null && fixedDf > 1) return direct("loc", law.loc);
       return reading([
         ...operand(law.loc).phrases,
         [

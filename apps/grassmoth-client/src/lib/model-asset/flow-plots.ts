@@ -102,6 +102,20 @@ function heldLine(
 
 const cache = new WeakMap<DynamicalModelSpec, ModelFlowPlots>();
 
+function mechanismCoordinateNote(
+  readIds: readonly ConstructId[],
+  model: DynamicalModelSpec,
+  retained: boolean,
+): string {
+  if (readIds.length === 0) return "Constant drift";
+  if (readIds.some((id) => !model.constructs[id]?.distribution)) {
+    return "Model law at the initial state";
+  }
+  return retained
+    ? "Model law at the saved state coordinates"
+    : "Model law at the authored input trajectory";
+}
+
 function readingTimeNote(draws: ModelDraws): string {
   const firstTime = draws.times[0];
   if (firstTime === undefined) return "";
@@ -155,9 +169,10 @@ export function modelFlowPlots(model: DynamicalModelSpec): ModelFlowPlots {
     }
     // An output drawn at one day names that day: a known input it reads shows its whole path.
     const at = draws.times.length === 1 ? readingTime : "";
+    const readIds = expressionStates(mechanisms.map((mechanism) => mechanism.expression));
     return plot(
       label,
-      `${at}Model law ${expressionStates(mechanisms.map((mechanism) => mechanism.expression)).some((id) => !model.constructs[id]?.distribution) ? "at the initial state" : "at the saved state coordinates"}; contribution in ${name(target)} units per day.`,
+      `${at}${mechanismCoordinateNote(readIds, model, draws.retained)}; contribution in ${name(target)} units per day.`,
       (inputs) =>
         mechanisms.reduce((sum, mechanism) => sum + mechanismDrift(mechanism, inputs, target), 0),
     );
@@ -238,7 +253,7 @@ export function modelFlowPlots(model: DynamicalModelSpec): ModelFlowPlots {
           const value: FlowPlot = likelihood
             ? plot(
                 label,
-                `${readingTime}Conditional reading distribution${likelihood.standardized ? " in standardized units" : " in recorded units"}. Windowed readings come from saved simulations.`,
+                `${readingTime}${construct.role === "exogenous" ? "Reading law" : "Joint reading distribution"}${likelihood.standardized ? " in standardized units" : " in recorded units"}. Windowed readings come from saved simulations.`,
                 (_inputs, draw, time) =>
                   measurementDraw(
                     likelihood.law,

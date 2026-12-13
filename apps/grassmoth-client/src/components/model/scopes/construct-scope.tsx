@@ -41,17 +41,23 @@ export function ConstructScope({
   const scope = constructPresentation(context, id);
   if (!scope) return null;
   const { modelSnapshot, construct, indicators } = scope;
+  const splitEndogenous = editReadings === "nodes" && construct.role === "endogenous";
   const embedded =
     editReadings === "rows" || (editReadings === "nodes" && construct.role === "exogenous");
-  const incoming = editReadings
-    ? context.entities.edges.filter((edge) => edge.effect.id === id)
-    : [];
+  const incoming =
+    editReadings === null
+      ? []
+      : context.entities.edges.filter(
+          (edge) =>
+            edge.effect.id === id && (editReadings === "rows" || edge.mechanisms.length === 0),
+        );
   const latent = modelSnapshot.fit?.inference_diagnostics?.per_latent?.find(
     (item) => item.subject.id === id,
   );
-  const flows = modelSnapshot.dynamical_model_spec
-    ? modelFlowPlots(modelSnapshot.dynamical_model_spec)
-    : null;
+  const flows =
+    !splitEndogenous && modelSnapshot.dynamical_model_spec
+      ? modelFlowPlots(modelSnapshot.dynamical_model_spec)
+      : null;
   return (
     <>
       <Section title="Structure">
@@ -103,7 +109,12 @@ export function ConstructScope({
           ))}
         </Section>
       )}
-      <FlowSection title="State distribution" plot={flows?.constructs.get(id)} />
+      {!splitEndogenous && (
+        <FlowSection
+          title={construct.role === "exogenous" ? "Trajectory law" : "State distribution"}
+          plot={flows?.constructs.get(id)}
+        />
+      )}
       {editReadings === "rows" && flows && (
         <>
           {[...construct.dynamics, ...incoming.flatMap((edge) => edge.mechanisms)].map((term) => (
@@ -122,10 +133,10 @@ export function ConstructScope({
           ))}
         </>
       )}
-      {construct.dynamics.length > 0 && (
+      {!splitEndogenous && construct.dynamics.length > 0 && (
         <FlowSection title="Intrinsic drift" plot={flows?.intrinsic.get(id)} />
       )}
-      <LawSections context={context} uses={ownLawUses(construct)} />
+      {!splitEndogenous && <LawSections context={context} uses={ownLawUses(construct)} />}
       {latent && (
         <Section title="Latent convergence">
           <Prose>

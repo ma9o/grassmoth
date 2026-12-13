@@ -54,7 +54,7 @@ export function Section({
       <div className="flex flex-none items-center justify-between gap-2">
         <span className="text-xs font-semibold">{title}</span>
       </div>
-      <div className="flex min-h-0 flex-col gap-2 text-[11.5px]">{children}</div>
+      <div className="flex min-h-0 flex-col gap-2 pb-1 text-[11.5px]">{children}</div>
     </section>
   );
 }

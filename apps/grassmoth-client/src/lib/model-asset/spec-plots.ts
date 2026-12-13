@@ -15,6 +15,7 @@ import {
   modelEdges,
   presentEntries,
 } from "@/lib/model-accessors";
+import { formatModelDate } from "@/lib/utils/format";
 import {
   type ExpressionInputs,
   type ExpressionValue,
@@ -171,6 +172,39 @@ function readingUnits(indicator: IndicatorSpec): string {
     ? "Expected reading (standardized)"
     : "Expected reading";
 }
+
+function expectedReadingOutput(
+  indicator: IndicatorSpec,
+  draws: ModelDraws,
+  expected: (inputs: ExpressionInputs) => number,
+): FlowPlot {
+  const name = humanize(indicator.observation.name);
+  const label = `Expected reading for ${name}`;
+  const time = draws.times[0] ?? 0;
+  const at =
+    draws.timeOrigin === "relative"
+      ? `At model day ${time}. `
+      : `At ${formatModelDate(time, draws.timeOrigin)}. `;
+  const units = indicator.likelihood?.standardized ? "in standardized units" : "in recorded units";
+  const evaluated = projectPlot(() =>
+    Array.from({ length: draws.count }, (_, draw) => [
+      finiteValue(expected(draws.inputs(draw, time, indicator))),
+    ]),
+  );
+  if (evaluated.kind === "unavailable") {
+    return { kind: "unavailable", label, reason: evaluated.reason };
+  }
+  return {
+    kind: "draws",
+    label,
+    note: `${at}Expected reading at the initial state ${units}.`,
+    times: draws.times.slice(0, 1),
+    timeOrigin: draws.timeOrigin,
+    retained: draws.retained,
+    levels: null,
+    rows: evaluated.value,
+  };
+}
 function stateGlyphs(model: DynamicalModelSpec, draws: ModelDraws, flows: ModelFlowPlots) {
   const states = new Map<string, SpecGlyph>();
   const initial = new Map<ConstructId, SpecLawPlot>();
@@ -263,7 +297,7 @@ export function modelSpecPlots(model: DynamicalModelSpec): SpecPlots {
       construct: construct.id,
       label: humanize(observation.name),
       uses: coefficientUses(args.response),
-      output: flows.indicators.get(observation.id),
+      output: expectedReadingOutput(indicator, draws, args.expected),
       units: readingUnits(indicator),
       slices: slices(args.response, args.expected, indicator),
     });

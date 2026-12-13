@@ -13,9 +13,11 @@ import { ObservationPlots, ObservedProfile } from "./recorded-history";
 export function IndicatorScope({
   context,
   id,
+  hasSpecPlot = false,
 }: {
   readonly context: ScopeContext;
   readonly id: IndicatorId;
+  readonly hasSpecPlot?: boolean;
 }) {
   const scope = indicatorPresentation(context, id);
   if (!scope) return null;
@@ -54,11 +56,15 @@ export function IndicatorScope({
           </div>
         </details>
       </Section>
-      <FlowSection
-        title="Reading distribution"
-        plot={model ? modelFlowPlots(model).indicators.get(id) : undefined}
-      />
-      <LawSections context={context} uses={ownLawUses(indicator)} />
+      {!hasSpecPlot && (
+        <>
+          <FlowSection
+            title="Reading distribution"
+            plot={model ? modelFlowPlots(model).indicators.get(id) : undefined}
+          />
+          <LawSections context={context} uses={ownLawUses(indicator)} />
+        </>
+      )}
       {preparation && (
         <Section title="Data preparation">
           <Hint>{preparation.extraction.how_to_measure}</Hint>

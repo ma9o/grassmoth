@@ -16,7 +16,12 @@ import { EdgeScope } from "./scopes/edge-scope";
 import { ModelComparisonDetails } from "./scopes/edit-details";
 import { FitDetails } from "./scopes/fit-details";
 import { IndicatorScope } from "./scopes/indicator-scope";
-import { QuestionChecks, QuestionDetails } from "./scopes/question-details";
+import {
+  PrunedEntities,
+  QuestionChecks,
+  QuestionDetails,
+  SpecificationChecks,
+} from "./scopes/question-details";
 import { Reasoning } from "./scopes/reasoning";
 import { SpecSections } from "./scopes/spec-sections";
 import { SimulationEvidence } from "./simulation-evidence";
@@ -55,6 +60,8 @@ function ModelScope({
         <QuestionDetails context={context} model={context.modelSnapshot.dynamical_model_spec} />
       )}
       <QuestionChecks context={context} />
+      <SpecificationChecks context={context} />
+      <PrunedEntities context={context} />
       {identification && (
         <Section title="Identification" wide>
           {Object.keys(identification.treatments).length === 0 && (
@@ -71,15 +78,20 @@ function ModelScope({
               ? [
                   <details key={construct.id}>
                     <summary className="cursor-pointer">
-                      <OwnerLink
-                        onClick={() => context.select({ kind: "construct", id: construct.id })}
-                      >
-                        {humanize(construct.name)}
-                      </OwnerLink>
+                      <span className="font-medium">{humanize(construct.name)}</span>
                       {" · "}
-                      {humanize(finding.status)}
+                      <span className="text-muted-foreground">{humanize(finding.status)}</span>
                     </summary>
-                    <IdentificationFinding context={context} construct={construct} />
+                    <div className="mt-1 space-y-1.5 pl-4">
+                      <IdentificationFinding context={context} construct={construct} />
+                      <Hint>
+                        <OwnerLink
+                          onClick={() => context.select({ kind: "construct", id: construct.id })}
+                        >
+                          Inspect {humanize(construct.name)}
+                        </OwnerLink>
+                      </Hint>
+                    </div>
                   </details>,
                 ]
               : [];
@@ -164,7 +176,13 @@ function DetailsContent({
     );
   }
   if (selection.kind === "edge") return <EdgeScope context={context} id={selection.id} />;
-  return <IndicatorScope context={context} id={selection.id} />;
+  return (
+    <IndicatorScope
+      context={context}
+      id={selection.id}
+      hasSpecPlot={plots?.has(selection.id) === true}
+    />
+  );
 }
 
 function detailsTitle(
@@ -183,7 +201,7 @@ function detailsTitle(
  * column flexbox keeps the width of one. The equations take the width that leaves.
  */
 const SCOPE =
-  "relative flex min-h-0 flex-row flex-wrap content-start items-start gap-x-3 gap-y-[18px] overflow-x-auto pb-2 [writing-mode:vertical-lr] [&>*]:[writing-mode:horizontal-tb] [&>section]:max-h-full [&>section]:w-[280px] [&>section[data-wide]]:w-[400px] [&>section>div:last-child]:overflow-auto";
+  "flex min-h-0 flex-1 flex-row flex-wrap content-start items-start gap-x-3 gap-y-[18px] overflow-x-auto pb-2 [writing-mode:vertical-lr] [&>*]:[writing-mode:horizontal-tb] [&>section]:max-h-full [&>section]:w-[280px] [&>section[data-wide]]:w-[400px] [&>section>div:last-child]:overflow-auto";
 
 /**
  * An edit shows equations with their selected DAG node. Other actions retain model-wide navigation.
@@ -249,37 +267,33 @@ export function DetailsPane({
           </div>
         )}
         <div
-          key={selection ? glyphKey(selection) : tick?.record.seq}
           className={cn(
-            SCOPE,
+            "flex min-h-0 min-w-0 flex-col gap-2",
             overview ? "max-w-[calc(100%-464px)] flex-none" : "flex-1",
-            related && "pt-7",
           )}
         >
-          {related && (
-            <div className="absolute top-0 left-0">
-              <DefinitionContext entity={related} onSelect={context.select} />
-            </div>
-          )}
-          {!loading && step === "edit_model" && model && selection && entity && (
-            <NodeEquations
-              model={model}
-              entities={context.entities}
+          {related && <DefinitionContext entity={related} onSelect={context.select} />}
+          <div key={selection ? glyphKey(selection) : tick?.record.seq} className={SCOPE}>
+            {!loading && step === "edit_model" && model && selection && entity && (
+              <NodeEquations
+                model={model}
+                entities={context.entities}
+                selection={selection}
+                separateNodes={plots !== null}
+              />
+            )}
+            {!loading && plots && selection && entity && (
+              <SpecSections context={context} selection={selection} plots={plots} />
+            )}
+            <DetailsContent
               selection={selection}
-              separateNodes={plots !== null}
+              entity={entity}
+              context={context}
+              loading={loading}
+              tick={tick}
+              plots={plots}
             />
-          )}
-          {!loading && plots && selection && entity && (
-            <SpecSections context={context} selection={selection} plots={plots} />
-          )}
-          <DetailsContent
-            selection={selection}
-            entity={entity}
-            context={context}
-            loading={loading}
-            tick={tick}
-            plots={plots}
-          />
+          </div>
         </div>
       </div>
     </section>

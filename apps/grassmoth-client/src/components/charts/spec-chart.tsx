@@ -44,23 +44,30 @@ function AxisEnds({
   );
 }
 
+function lawPlotTop(captions: boolean, showLabel: boolean, size: number): number {
+  if (!captions) return 1;
+  return showLabel ? size * 2 + 8 : size + 7;
+}
+
 export function SpecLawChart({
   law,
   width,
   height,
   detail = false,
   captions = true,
+  showLabel = true,
 }: {
   readonly law: SpecLawPlot;
   readonly width: number;
   readonly height: number;
   readonly detail?: boolean;
   readonly captions?: boolean;
+  readonly showLabel?: boolean;
 }) {
   const shape = law.shape;
   const label = `${law.label} · ${law.family}`;
   const size = detail ? 10 : 9;
-  const plotTop = captions ? size * 2 + 4 : 1;
+  const plotTop = lawPlotTop(captions, showLabel, size);
   const pixels: Range = [3, width - 3];
   return (
     <svg
@@ -73,10 +80,12 @@ export function SpecLawChart({
       <title>{label}</title>
       {captions && (
         <>
-          <text x={3} y={size + 1} fontSize={size + 0.5} fontWeight={600} fill={text}>
-            {law.label}
-          </text>
-          <text x={3} y={size * 2 + 2} fontSize={size} fill={text}>
+          {showLabel && (
+            <text x={3} y={size + 1} fontSize={size + 0.5} fontWeight={600} fill={text}>
+              {law.label}
+            </text>
+          )}
+          <text x={3} y={showLabel ? size * 2 + 3 : size + 1} fontSize={size} fill={text}>
             {law.family}
           </text>
         </>
@@ -127,11 +136,11 @@ function OutputAxis({
   return (
     <>
       <g aria-label="Output range" fontSize={font} fill={text} textAnchor="end">
-        <text x={left - 3} y={y(limits[1]) + 3}>
+        <text x={left - 5} y={Math.max(font, y(limits[1]) + 3)}>
           {formatSignificant(limits[1])}
         </text>
         {limits[0] !== limits[1] && (
-          <text x={left - 3} y={y(limits[0])}>
+          <text x={left - 5} y={y(limits[0]) - 2}>
             {formatSignificant(limits[0])}
           </text>
         )}
@@ -216,13 +225,13 @@ export function ResponseChart({
   const values = detail ? firstDayValues(output) : [];
   const font = detail ? 10 : 9;
   const shelf = detail && axis ? 23 : 0;
-  const bottom = height - font - 3 - shelf;
+  const bottom = height - font - 5 - shelf;
   const limits = extentOf([
     ...(reading ? [] : [0]),
     ...points.flatMap((p) => [p.value, p.min, p.max]),
     ...values,
   ]) ?? [0, 0];
-  const left = Math.max(...limits.map((v) => formatSignificant(v).length)) * font * 0.62 + 5;
+  const left = Math.max(...limits.map((v) => formatSignificant(v).length)) * font * 0.62 + 7;
   const right = width - (detail ? 32 : 3);
   const pixels: Range = [left, right];
   const domain = axis?.domain ?? [0, 1];

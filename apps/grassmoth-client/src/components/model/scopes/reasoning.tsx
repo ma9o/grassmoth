@@ -40,9 +40,25 @@ export function Reasoning({
   readonly muted?: boolean;
 }) {
   const Text = muted ? Hint : Prose;
+  const paragraphs = value.text
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter((paragraph) => paragraph.length > 0);
+  if (paragraphs.length <= 1) {
+    return (
+      <Text>
+        <ReasoningText value={value} />
+      </Text>
+    );
+  }
   return (
-    <Text>
-      <ReasoningText value={value} />
-    </Text>
+    <>
+      {paragraphs.map((paragraph, index) => (
+        // eslint-disable-next-line react/no-array-index-key -- paragraphs are positional slices of fixed reasoning text
+        <Text key={index}>
+          <ReasoningText value={{ ...value, text: paragraph }} />
+        </Text>
+      ))}
+    </>
   );
 }
