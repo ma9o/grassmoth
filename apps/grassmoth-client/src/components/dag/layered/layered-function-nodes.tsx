@@ -24,8 +24,8 @@ function functionNodeOpacity(
   selected: boolean,
 ): number {
   if (selected) return 1;
-  if (focused !== null) return lit ? 1 : 0.25;
-  return receded ? 0.45 : 1;
+  if (focused !== null) return lit ? 1 : 0.28;
+  return receded ? 0.52 : 1;
 }
 
 export function FunctionNode({
@@ -68,20 +68,32 @@ export function FunctionNode({
       <rect
         width={box.width}
         height={box.height}
-        rx={5}
+        rx={6}
         fill={DAG_COLORS.col}
-        stroke={selected ? "var(--primary)" : DAG_COLORS.line}
-        strokeWidth={selected ? 1.8 : 1}
+        stroke={selected ? "var(--primary)" : DAG_COLORS.line2}
+        strokeWidth={selected ? 1.9 : 1}
+        strokeDasharray={mechanism === null && !selected ? "3 2.5" : undefined}
       />
+      {mechanism !== null && (
+        <rect
+          x={0.5}
+          y={4}
+          width={2.5}
+          height={box.height - 8}
+          rx={1.25}
+          fill={selected ? "var(--primary)" : DAG_COLORS.slate}
+          fillOpacity={selected ? 0.9 : 0.45}
+        />
+      )}
       {box.name.map((line, i) => (
         <text
           // eslint-disable-next-line react/no-array-index-key -- A position identifies a line in this wrapped name.
           key={i}
-          x={8}
+          x={mechanism === null ? 8 : 10}
           y={15 + 14 * i}
-          fontSize={11}
+          fontSize={11.5}
           fontWeight={600}
-          fill={DAG_COLORS.slate}
+          fill={mechanism === null ? DAG_COLORS.slate : DAG_COLORS.ink}
         >
           {line}
         </text>
@@ -125,8 +137,8 @@ function linkLit(link: SpecLink, focused: FocusedParts): boolean {
 }
 
 function linkOpacity(focused: boolean, lit: boolean, receded: boolean): number {
-  if (focused) return lit ? 0.95 : 0.22;
-  return receded ? 0.38 : 0.95;
+  if (focused) return lit ? 0.95 : 0.25;
+  return receded ? 0.42 : 0.92;
 }
 
 function linkStyle({
@@ -144,13 +156,17 @@ function linkStyle({
   readonly receded: boolean;
   readonly zoom: number;
 }) {
-  if (active) return { color: "var(--primary)", width: 1.5, opacity: 0.95 };
+  if (active) return { color: "var(--primary)", width: 1.75, opacity: 0.95 };
   if (change !== undefined) {
-    return { color: COMPARISON_COLORS[change], width: Math.max(1.5, 3 / zoom), opacity: 1 };
+    return {
+      color: COMPARISON_COLORS[change],
+      width: Math.min(2.8, Math.max(1.8, 1.5 / zoom)),
+      opacity: 1,
+    };
   }
   return {
     color: DAG_COLORS.slate,
-    width: 1.5,
+    width: 1.45,
     opacity: linkOpacity(focused, lit, receded),
   };
 }

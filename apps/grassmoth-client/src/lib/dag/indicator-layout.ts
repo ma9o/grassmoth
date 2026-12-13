@@ -44,7 +44,7 @@ export function functionHeight(lines: number, panels: number): number {
   return 10 + lines * 14 + panels * (FUNCTION_CHART_HEIGHT + (panels > 1 ? 14 : 0));
 }
 
-export const INDICATOR_LAW_HEIGHT = 40;
+export const INDICATOR_LAW_HEIGHT = 50;
 export const INDICATOR_LINE_HEIGHT = 14;
 
 export function indicatorStack(
@@ -61,12 +61,12 @@ export function indicatorStack(
     const distribution = plots.glyphs.get(observation.id);
     const response = plots.glyphs.get(`${observation.id}/response`);
     if (distribution?.kind !== "distribution" || response?.kind !== "response") return [];
-    const name = wrapLabel(distribution.label, Math.floor((width - 32) / 7.3));
+    const name = wrapLabel(distribution.label, Math.floor((width - 28) / 6.7));
     const rawCaption = style?.caption?.(observation.id) ?? [
       distribution.law.family,
       distribution.law.label,
     ];
-    const caption = rawCaption.flatMap((s) => wrapLabel(s, Math.floor((width - 20) / 6.2)));
+    const caption = rawCaption.flatMap((s) => wrapLabel(s, Math.floor((width - 20) / 5.9)));
     const height = 12 + (name.length + caption.length) * INDICATOR_LINE_HEIGHT + chartHeight;
     const rowHeight = Math.max(height, functionHeight(1, response.slices.length));
     const box: IndicatorBox = {

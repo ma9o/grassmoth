@@ -26,9 +26,9 @@ function cardOpacity(
   selected: boolean,
   status: ConstructStatus | undefined,
 ): number {
-  if (dimmed) return 0.18;
-  if (receded && !selected) return 0.45;
-  if (status === "latent") return 0.62;
+  if (dimmed) return 0.24;
+  if (receded && !selected) return 0.52;
+  if (status === "latent") return 0.68;
   return 1;
 }
 
@@ -84,12 +84,13 @@ export function ConstructCard({
       <DagNodeShell
         width={width}
         height={height}
+        headerHeight={band - 3}
         {...(shellAccent === undefined ? {} : { accent: shellAccent })}
         dashed={status === "latent"}
         highlighted={selected}
         outcome={isOutcome}
       />
-      <text x={geometry.strip.x} y={y} fontSize={size} fontWeight={650} fill="var(--foreground)">
+      <text x={geometry.strip.x} y={y - 1} fontSize={size} fontWeight={650} fill={DAG_COLORS.ink}>
         {title}
       </text>
       {badge ? (
@@ -108,7 +109,7 @@ export function ConstructCard({
         />
       ) : null}
       {children}
-      <WarningMark x={geometry.width - 15} y={band - 10} failures={failures} />
+      <WarningMark x={geometry.width - 17} y={10} failures={failures} />
     </g>
   );
 }

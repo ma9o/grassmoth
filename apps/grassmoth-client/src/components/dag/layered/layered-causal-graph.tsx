@@ -71,7 +71,7 @@ function buildIndicatorStyle(
     const byId = new Map(dataDiff.variables.map((variable) => [variable.indicator_id, variable]));
     const observedVsReplicates = (dataDiff.left.length === 1) !== (dataDiff.right.length === 1);
     return {
-      chartHeight: 60,
+      chartHeight: INDICATOR_LAW_HEIGHT,
       caption: (id) => {
         const variable = byId.get(id);
         if (!variable) return null;
@@ -85,7 +85,7 @@ function buildIndicatorStyle(
   }
   if (simulationPaths !== null) {
     return {
-      chartHeight: 60,
+      chartHeight: INDICATOR_LAW_HEIGHT,
       caption: (id) => {
         const readings = simulationPaths.indicators[id];
         if (!readings) return null;
@@ -95,7 +95,7 @@ function buildIndicatorStyle(
   }
   if (step === "prepare_data") {
     return {
-      chartHeight: 44,
+      chartHeight: INDICATOR_LAW_HEIGHT,
       caption: (id) => {
         const empirical = profile?.indicators[id]?.profile;
         return empirical ? [`Prepared · n = ${empirical.n_obs.toLocaleString()}`] : null;
@@ -248,12 +248,23 @@ export function LayeredCausalGraph({
         contentHeight={difference.height + CANVAS_PADDING * 2}
         zoom={zoom}
         style={{
-          marginLeft: Math.max(0, (pane.width - 14 - (width + CANVAS_PADDING * 2) * zoom) / 2),
+          marginLeft: Math.max(0, (pane.width - 6 - (width + CANVAS_PADDING * 2) * zoom) / 2),
           overflow: "visible",
         }}
         role="group"
         aria-label="Layered causal graph"
       >
+        <defs>
+          <filter id="dag-card-shadow" x="-6%" y="-6%" width="112%" height="118%">
+            <feDropShadow
+              dx="0"
+              dy="1.2"
+              stdDeviation="1.6"
+              floodColor="#0f172a"
+              floodOpacity="0.065"
+            />
+          </filter>
+        </defs>
         <g transform={`translate(${CANVAS_PADDING},${CANVAS_PADDING})`}>
           {authored?.links.map((link) => (
             <SpecConnection
@@ -339,14 +350,16 @@ export function LayeredCausalGraph({
                 )}
                 {constructChange !== undefined && (
                   <rect
-                    x={-3}
-                    y={-3}
-                    width={node.width + 6}
-                    height={node.height + 6}
-                    rx={12}
-                    fill="none"
+                    x={-2.5}
+                    y={-2.5}
+                    width={node.width + 5}
+                    height={node.height + 5}
+                    rx={meta.kind === "exogenous" ? node.height / 2 + 2.5 : 12}
+                    fill={COMPARISON_COLORS[constructChange]}
+                    fillOpacity={0.045}
                     stroke={COMPARISON_COLORS[constructChange]}
-                    strokeWidth={2 / zoom}
+                    strokeWidth={Math.min(2.8, 1.45 / zoom)}
+                    pointerEvents="none"
                   />
                 )}
               </g>
@@ -378,7 +391,7 @@ export function LayeredCausalGraph({
   return (
     <div ref={paneRef} className="relative flex h-full min-h-0 flex-col">
       {canvas}
-      <div className="absolute right-3 bottom-2 flex items-center gap-1.5 rounded-lg bg-white/85 px-1.5 py-0.5">
+      <div className="absolute right-3 bottom-2.5">
         <DagZoomControls zoom={zoom} onZoomChange={setZoom} onFit={fitToPane} />
       </div>
     </div>

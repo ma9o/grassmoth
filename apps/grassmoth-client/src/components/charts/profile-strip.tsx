@@ -33,19 +33,34 @@ export function ProfileMarks({
   const mid = top + height / 2;
   const box = Math.min(16, height - 2);
   const ink = cssColor(CHART_COLORS.observed);
+  const whisker = cssColor(CHART_COLORS.axis);
+  const band = cssColor(CHART_COLORS.reference);
   const { min, q25, q50, q75, max, mean } = profile;
   return (
     <g>
       {min != null && max != null && (
-        <line x1={x(min)} x2={x(max)} y1={mid} y2={mid} stroke={cssColor(CHART_COLORS.grid)} />
+        <line
+          x1={x(min)}
+          x2={x(max)}
+          y1={mid}
+          y2={mid}
+          stroke={whisker}
+          strokeOpacity={0.7}
+          strokeWidth={1.25}
+        />
       )}
       {q25 != null && q75 != null && (
         <rect
           x={x(q25)}
           y={mid - box / 2}
-          width={Math.max(1.5, x(q75) - x(q25))}
+          width={Math.max(2, x(q75) - x(q25))}
           height={box}
-          fill={cssColor(CHART_COLORS.grid)}
+          rx={2}
+          fill={band}
+          fillOpacity={0.22}
+          stroke={band}
+          strokeOpacity={0.65}
+          strokeWidth={1}
         />
       )}
       {values.map((value, index) =>

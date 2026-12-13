@@ -152,8 +152,8 @@ function ChipChart({
 }
 
 function chipOpacity(dimmed: boolean, receded: boolean, selected: boolean): number {
-  if (dimmed) return 0.18;
-  if (receded && !selected) return 0.45;
+  if (dimmed) return 0.24;
+  if (receded && !selected) return 0.52;
   return 1;
 }
 
@@ -183,16 +183,16 @@ export function ExogenousChip({
 }) {
   const { construct, assignments } = state;
   const { width: chipWidth, height: chipHeight } = density.chip;
-  const size = 10.5;
-  const chart = 72;
-  const chartX = chipWidth - 9 - (failures.length > 0 ? 15 : 0) - chart;
+  const size = 11;
+  const chart = 70;
+  const chartX = chipWidth - 11 - (failures.length > 0 ? 16 : 0) - chart;
   const badge = assignments.length > 0 ? String(assignments.length) : null;
   const labelEnd = (badge ? chartX - 6 - pillWidth(badge, CHIP_PILL_WIDTH) : chartX) - 6;
   const label = truncate(
     humanize(construct.name),
-    Math.max(4, Math.floor((labelEnd - 10) / (size * 0.56))),
+    Math.max(4, Math.floor((labelEnd - 22) / (size * 0.56))),
   );
-  const accent = badge ? DAG_COLORS.intervention : (statusAccent(status) ?? "var(--border)");
+  const accent = badge ? DAG_COLORS.intervention : (statusAccent(status) ?? DAG_COLORS.line2);
   return (
     <g
       opacity={chipOpacity(dimmed, receded, selected)}
@@ -207,17 +207,19 @@ export function ExogenousChip({
       <rect
         width={chipWidth}
         height={chipHeight}
-        rx={8}
+        rx={chipHeight / 2}
         fill={DAG_COLORS.col}
         stroke={selected ? "var(--primary)" : accent}
-        strokeWidth={selected ? 2.4 : 1.2}
+        strokeWidth={selected ? 2.2 : 1.2}
+        filter="url(#dag-card-shadow)"
       />
+      <circle cx={13} cy={chipHeight / 2} r={2.6} fill={DAG_COLORS.slate} fillOpacity={0.75} />
       <text
-        x={10}
-        y={chipHeight / 2 + size * 0.36}
+        x={21}
+        y={chipHeight / 2 + size * 0.35}
         fontSize={size}
         fontWeight={600}
-        fill="var(--foreground)"
+        fill={DAG_COLORS.ink}
       >
         {label}
       </text>
@@ -238,7 +240,7 @@ export function ExogenousChip({
         state={state}
         box={{ x: chartX, top: 5, width: chart, height: chipHeight - 10 }}
       />
-      <WarningMark x={chipWidth - 21} y={chipHeight / 2 - 6} failures={failures} />
+      <WarningMark x={chipWidth - 22} y={chipHeight / 2 - 6} failures={failures} />
     </g>
   );
 }

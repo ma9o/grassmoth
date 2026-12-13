@@ -11,6 +11,7 @@ export function DagCanvasFrame({
 }) {
   return (
     <div
+      className="workbench-scroll"
       style={CANVAS_FRAME}
       onClick={({ target, currentTarget }) => {
         if (
@@ -56,14 +57,12 @@ export function DagSvg({
 }
 
 const CANVAS_FRAME: CSSProperties = {
-  background: "#fff",
-  border: `1px solid ${DAG_COLORS.line}`,
-  borderRadius: 14,
-  padding: 6,
+  background: "#fafbfc",
+  padding: 2,
   minHeight: 0,
   height: "100%",
   flex: "1 1 0%",
   overflow: "auto",
-  backgroundImage: `radial-gradient(${DAG_COLORS.line} .8px, transparent .8px)`,
+  backgroundImage: `radial-gradient(${DAG_COLORS.line} 0.9px, transparent 0.9px)`,
   backgroundSize: "18px 18px",
 };

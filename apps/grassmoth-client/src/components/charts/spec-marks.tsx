@@ -50,8 +50,9 @@ export function LawMarks({
             width={width - gap}
             y={y(p.value)}
             height={height - y(p.value)}
+            rx={1}
             fill={ink}
-            fillOpacity={0.55}
+            fillOpacity={0.62}
           />
           {p.max > p.min && (
             <rect
@@ -60,7 +61,7 @@ export function LawMarks({
               height={y(p.min) - y(p.max)}
               fill="none"
               stroke={ink}
-              strokeWidth={0.8}
+              strokeWidth={0.95}
               strokeDasharray="3 1.5"
             />
           )}
@@ -81,13 +82,13 @@ export function LawMarks({
           )(points) ?? ""
         }
         fill={ink}
-        fillOpacity={0.38}
+        fillOpacity={0.42}
       />
       <path
         d={curve<LawPoint>(x, y, (p) => p.value)(points) ?? ""}
         fill="none"
         stroke={ink}
-        strokeWidth={1.3}
+        strokeWidth={1.55}
       />
       {varied && (
         <path
@@ -101,7 +102,7 @@ export function LawMarks({
           }
           fill="none"
           stroke={ink}
-          strokeWidth={0.85}
+          strokeWidth={1}
           strokeDasharray="3 1.5"
         />
       )}
@@ -175,7 +176,7 @@ export function ResponseMarks({
           }
           fill="none"
           stroke={ink}
-          strokeWidth={0.9}
+          strokeWidth={1}
           strokeDasharray="3 1.5"
         />
       )}
@@ -183,7 +184,7 @@ export function ResponseMarks({
         d={curve<LawPoint>(x, y, (p) => p.value)(points) ?? ""}
         fill="none"
         stroke={ink}
-        strokeWidth={1.5}
+        strokeWidth={1.8}
       />
     </g>
   );

@@ -37,9 +37,9 @@ function indicatorOpacity({
   readonly absentFromPrepared: boolean;
 }): number {
   if (selected) return 1;
-  if (focused) return lit ? 1 : 0.25;
-  if (absentFromDiff) return 0.25;
-  if (absentFromPrepared) return 0.45;
+  if (focused) return lit ? 1 : 0.28;
+  if (absentFromDiff) return 0.3;
+  if (absentFromPrepared) return 0.5;
   return 1;
 }
 
@@ -256,21 +256,22 @@ function IndicatorNode({
       <rect
         width={box.width}
         height={box.height}
-        rx={7}
-        stroke={selected ? "var(--primary)" : DAG_COLORS.line}
+        rx={8}
+        stroke={selected ? "var(--primary)" : DAG_COLORS.line2}
         fill="var(--card)"
-        strokeWidth={selected ? 1.8 : 1.2}
+        strokeWidth={selected ? 2 : 1.15}
+        filter="url(#dag-card-shadow)"
       />
-      <text x={10} y={16} fontFamily="ui-monospace, monospace">
+      <text x={10} y={16}>
         {lines.map((line, i) => (
           <tspan
             // eslint-disable-next-line react/no-array-index-key -- Positions identify wrapped lines in one SVG text run.
             key={i}
             x={10}
             dy={i === 0 ? 0 : INDICATOR_LINE_HEIGHT}
-            fontSize={i < box.name.length ? 12 : 10}
-            fontWeight={i < box.name.length ? 600 : 400}
-            fill={i < box.name.length ? "var(--foreground)" : DAG_COLORS.slate}
+            fontSize={i < box.name.length ? 12 : 9.5}
+            fontWeight={i < box.name.length ? 650 : 450}
+            fill={i < box.name.length ? DAG_COLORS.ink : DAG_COLORS.slate}
           >
             {line}
           </tspan>
@@ -284,7 +285,7 @@ function IndicatorNode({
         profile={profile}
         actionView={actionView}
       />
-      <WarningMark x={box.width - 15} y={3} failures={failures} />
+      <WarningMark x={box.width - 17} y={5} failures={failures} />
     </g>
   );
 }

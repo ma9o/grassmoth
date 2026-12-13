@@ -90,8 +90,14 @@ export function WarningMark({
   return (
     <g role="img" aria-label={failures.join("; ")} transform={`translate(${x},${y})`}>
       <title>{failures.join("\n")}</title>
-      <path d="M0 11 L6 0 L12 11 Z" fill="var(--card)" stroke="var(--warning-foreground)" />
-      <text x={6} y={9} textAnchor="middle" fontSize={8} fill="var(--warning-foreground)">
+      <path
+        d="M6.5 0.5 L12.5 11.5 L0.5 11.5 Z"
+        fill="#fef3c7"
+        stroke="#b45309"
+        strokeWidth={1.15}
+        strokeLinejoin="round"
+      />
+      <text x={6.5} y={9.8} textAnchor="middle" fontSize={8.5} fontWeight={700} fill="#92400e">
         !
       </text>
     </g>

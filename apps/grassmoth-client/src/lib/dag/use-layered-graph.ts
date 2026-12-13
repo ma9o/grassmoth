@@ -29,9 +29,9 @@ export interface LayeredGraphOptions {
 }
 
 /** Space around the laid-out graph inside the canvas, in layout units. */
-export const CANVAS_PADDING = 36;
-/** The canvas frame's border and padding, in pixels. */
-const FRAME_INSET = 14;
+export const CANVAS_PADDING = 24;
+/** The canvas frame's padding, in pixels. */
+const FRAME_INSET = 6;
 const MIN_ZOOM = 0.08;
 const MAX_ZOOM = 1.8;
 const EMPTY_NODES: readonly DagLayoutNode[] = [];
