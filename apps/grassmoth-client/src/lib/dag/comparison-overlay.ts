@@ -10,12 +10,7 @@ import type {
 import type { GraphDensity, LayeredGraphBundle } from "@/lib/dag/build-layered-causal-graph";
 import { modelConstructs, modelEdges, presentEntries } from "@/lib/model-accessors";
 import { humanize } from "@/lib/model-asset/selection";
-import type {
-  DagLayoutEdge,
-  DagLayoutNode,
-  DagLayoutResult,
-  Point,
-} from "@/lib/utils/dag-graph-layout";
+import type { DagLayoutEdge, DagLayoutNode, DagLayoutResult, Point } from "./geometry";
 
 /** Saved spec changes joined to their original model values for presentation. */
 export type ModelComparison = ModelDiffOutput & {

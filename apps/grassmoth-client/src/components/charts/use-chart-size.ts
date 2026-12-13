@@ -52,7 +52,7 @@ export function paintCanvas(
   resolution: number,
   paint: (context: CanvasRenderingContext2D) => void,
 ) {
-  const ratio = window.devicePixelRatio * resolution;
+  const ratio = window.devicePixelRatio * Math.max(1, resolution);
   canvas.width = Math.max(1, Math.round(size.width * ratio));
   canvas.height = Math.max(1, Math.round(size.height * ratio));
   const context = canvas.getContext("2d");

@@ -18,12 +18,14 @@ import {
 } from "@/lib/__fixtures__/model";
 import { indexModel } from "@/lib/model-asset/entities";
 import {
+  coefficientLine,
   type Equation,
   type EquationToken,
-  modelEquations,
+  mechanismEquation,
   numberParts,
   readingLine,
 } from "@/lib/model-asset/equations";
+import { parameterLaw, stateLaw } from "@/lib/model-asset/laws";
 
 const x: Expression = { kind: "state", construct_id: outcome.id };
 const u: Expression = { kind: "state", construct_id: treatment.id };
@@ -42,7 +44,6 @@ const coefficient = (role: CoefficientRole, value: number | ParameterId | null):
 });
 const quarter = binary("multiply", literal(0.25), u);
 const reading = fixtureValue(outcome.indicators[0]).observation.id;
-const edge = "edge:00000000000000000002";
 
 function tokenText(token: EquationToken): string {
   switch (token.kind) {
@@ -90,20 +91,17 @@ function revised(
   };
 }
 
-function block(model: DynamicalModelSpec, id = outcome.id) {
-  return fixtureValue(
-    modelEquations(model, indexModel(model)).find((item) => item.construct.id === id),
+function drift(expression: Expression, afterPlus = false, model = modelFixture): string {
+  const entities = indexModel(model);
+  const target = fixtureValue(entities.constructById.get(outcome.id));
+  return text(
+    mechanismEquation(
+      entities,
+      { id: "mechanism:0", kind: "drift", expression },
+      target,
+      afterPlus,
+    ),
   );
-}
-
-function drift(...expressions: readonly Expression[]): string[] {
-  const dynamics = Object.fromEntries(
-    expressions.map((expression, index) => [
-      `mechanism:${index}`,
-      { kind: "drift" as const, expression },
-    ]),
-  );
-  return block(revised(outcome.id, { dynamics })).terms.map((term) => text(term.equation));
 }
 
 function measurement(value: ObservationLawSpec, model: DynamicalModelSpec, split: boolean) {
@@ -123,66 +121,63 @@ function law(value: ObservationLawSpec, model = modelFixture): string {
 }
 
 describe("authored equations", () => {
-  it("reads the model as the graph's cards do: terms of each effect, then its own laws", () => {
-    const response = { kind: "drift" as const, expression: binary("multiply", u, x) };
-    const model: DynamicalModelSpec = {
-      ...modelFixture,
-      edges: {
-        ...modelFixture.edges,
-        [edge]: {
-          ...fixtureValue(modelFixture.edges[edge]),
-          mechanisms: { "mechanism:00000000000000000009": response },
-        },
-      },
-    };
-    const blocks = modelEquations(model, indexModel(model));
-    expect(blocks.map((item) => item.construct.id)).toEqual([
-      baseline.id,
-      treatment.id,
-      outcome.id,
-    ]);
-    const [, driven, effect] = blocks;
-    // An edge that declares no mechanism stays a bare link of its effect.
-    expect(driven?.terms).toEqual([]);
-    expect(driven?.links.map((link) => [link.edge.id, link.cause.id])).toEqual([
-      ["edge:00000000000000000001", baseline.id],
-    ]);
-    expect(effect?.terms.map(({ term, equation }) => [term.owner, text(equation)])).toEqual([
-      [{ kind: "construct", id: outcome.id }, "(−log(outcome_persistence) / 1 d) · (0 − outcome)"],
-      [{ kind: "edge", id: edge }, "treatment · outcome"],
-    ]);
-    expect(effect?.links).toEqual([]);
-    expect(effect?.coefficients.map((line) => [line.operand.role, text(line.equation)])).toEqual([
-      ["diffusion_scale", "outcome_diffusion"],
-    ]);
-    expect(effect?.readings.map((line) => line.law)).toEqual([null]);
-    expect(effect?.parameters.map((line) => [line.parameter.id, line.owner, line.law])).toEqual([
-      [
-        decay.id,
-        { kind: "construct", id: outcome.id },
-        { kind: "scalar", law: model.distributions["distribution:00000000000000000001"] },
-      ],
-      [
-        diffusion.id,
-        { kind: "construct", id: outcome.id },
-        { kind: "scalar", law: model.distributions["distribution:00000000000000000002"] },
-      ],
-    ]);
+  it("typesets mechanisms, coefficients with optional partners, and unassigned readings directly", () => {
+    const entities = indexModel(modelFixture);
+    const effect = fixtureValue(entities.constructById.get(outcome.id));
+    expect(text(mechanismEquation(entities, fixtureValue(effect.dynamics[0]), effect))).toBe(
+      "(−log(outcome_persistence) / 1 d) · (0 − outcome)",
+    );
+    expect(
+      text(
+        mechanismEquation(
+          entities,
+          {
+            id: "mechanism:00000000000000000009",
+            kind: "drift",
+            expression: binary("multiply", u, x),
+          },
+          effect,
+        ),
+      ),
+    ).toBe("treatment · outcome");
+
+    const diffusionLine = coefficientLine(entities, fixtureValue(effect.coefficients[0]));
+    expect(diffusionLine.operand.role).toBe("diffusion_scale");
+    expect(diffusionLine.partner).toBeNull();
+    expect(text(diffusionLine.equation)).toBe("outcome_diffusion");
+
+    const correlationLine = coefficientLine(entities, {
+      kind: "coefficient",
+      role: "initial_correlation",
+      value: 0.5,
+      construct_ids: [treatment.id],
+    });
+    expect(correlationLine.partner?.id).toBe(treatment.id);
+    expect(text(correlationLine.equation)).toBe("0.5");
+
+    const unassigned = readingLine(
+      entities,
+      fixtureValue(entities.indicatorById.get(reading)),
+      true,
+    );
+    expect(unassigned).toMatchObject({ expected: null, law: null });
   });
 
   it("typesets the saved tree without regrouping, simplifying or evaluating it", () => {
     const offset = binary("subtract", x, coefficient("center", 40));
+    // The restoring force as its constructor builds it, then a signed term after a plus sign.
     expect(
       drift(
-        // The restoring force as its constructor builds it, then a second term that starts signed.
         binary(
           "subtract",
           binary("multiply", binary("multiply", literal(-1), coefficient("decay", 0.5)), offset),
           binary("multiply", coefficient("quartic", 0), binary("power", offset, literal(3))),
         ),
-        binary("multiply", literal(-1), x),
       ),
-    ).toEqual(["−0.5 · (outcome − 40) − 0 · (outcome − 40)^3", "(−outcome)"]);
+    ).toBe("−0.5 · (outcome − 40) − 0 · (outcome − 40)^3");
+    expect(drift(binary("multiply", literal(-1), x))).toBe("−outcome");
+    expect(drift(binary("multiply", literal(-1), x), true)).toBe("(−outcome)");
+
     const grouping: readonly (readonly [Expression, string])[] = [
       [binary("subtract", x, binary("add", u, literal(1))), "outcome − (treatment + 1)"],
       [binary("add", binary("subtract", x, u), literal(1)), "outcome − treatment + 1"],
@@ -201,7 +196,7 @@ describe("authored equations", () => {
         "logistic(outcome + treatment)",
       ],
     ];
-    for (const [expression, expected] of grouping) expect(drift(expression)).toEqual([expected]);
+    for (const [expression, expected] of grouping) expect(drift(expression)).toBe(expected);
     expect(law({ distribution: "Delta", v: coefficient("loading", null) })).toBe(
       "Delta(v = ?loading)",
     );
@@ -229,7 +224,7 @@ describe("authored equations", () => {
     }
   });
 
-  it("separates the expected reading from its count law and preserves the StudentT mean condition", () => {
+  it("separates the expected reading from its law, including the StudentT fixed-df split and condition", () => {
     const count = measurement(
       {
         distribution: "NegativeBinomial2",
@@ -243,16 +238,44 @@ describe("authored equations", () => {
     expect(text(fixtureValue(count.law))).toBe(
       "NegativeBinomial2(mean = expected reading, concentration = outcome_diffusion)",
     );
-    const student = measurement(
+
+    const fixedStudent = measurement(
+      { distribution: "StudentT", loc: quarter, df: literal(4), scale: literal(2) },
+      modelFixture,
+      true,
+    );
+    expect(text(fixtureValue(fixedStudent.expected))).toBe("0.25 · treatment");
+    expect(text(fixtureValue(fixedStudent.law))).toBe(
+      "StudentT(df = 4, loc = expected reading, scale = 2)",
+    );
+
+    const heavyStudent = measurement(
       { distribution: "StudentT", loc: quarter, df: literal(1), scale: literal(2) },
       modelFixture,
       true,
     );
-    expect(text(fixtureValue(student.expected))).toBe(
+    expect(text(fixtureValue(heavyStudent.expected))).toBe(
       "0.25 · treatment if 1 > 1, undefined otherwise",
     );
-    expect(text(fixtureValue(student.law))).toBe(
+    expect(text(fixtureValue(heavyStudent.law))).toBe(
       "StudentT(df = 1, loc = 0.25 · treatment, scale = 2)",
+    );
+
+    const randomDfStudent = measurement(
+      {
+        distribution: "StudentT",
+        loc: quarter,
+        df: coefficient("degrees_of_freedom", diffusion.id),
+        scale: literal(2),
+      },
+      modelFixture,
+      true,
+    );
+    expect(text(fixtureValue(randomDfStudent.expected))).toBe(
+      "0.25 · treatment if outcome_diffusion > 1, undefined otherwise",
+    );
+    expect(text(fixtureValue(randomDfStudent.law))).toBe(
+      "StudentT(df = outcome_diffusion, loc = 0.25 · treatment, scale = 2)",
     );
   });
 
@@ -280,40 +303,17 @@ describe("authored equations", () => {
     expect(law(laws.StudentT)).toBe("StudentT(df = 2, loc = 0.25 · treatment, scale = 2)");
   });
 
-  it("keeps potentials symbolic and states each law once, where the model first names it", () => {
+  it("keeps potentials symbolic and classifies state and parameter laws directly", () => {
     const path = "distribution:00000000000000000009";
-    const definition = fixtureValue(modelFixture.constructs[treatment.id]);
-    const indicator = fixtureValue(treatment.indicators[0]).observation.id;
     const model: DynamicalModelSpec = {
       ...revised(
-        outcome.id,
-        {
-          dynamics: {
-            "mechanism:00000000000000000001": {
-              kind: "potential",
-              expression: binary("multiply", coefficient("decay", decay.id), x),
-            },
-          },
-        },
-        revised(
-          treatment.id,
-          {
-            indicators: {
-              [indicator]: {
-                ...fixtureValue(definition.indicators[indicator]),
-                likelihood: {
-                  law: { distribution: "Delta", v: coefficient("loading", diffusion.id) },
-                  standardized: false,
-                },
-              },
-            },
-          },
-          revised(baseline.id, {
-            role: "exogenous",
-            temporal_status: "time_varying",
-            distribution: path,
-          }),
-        ),
+        treatment.id,
+        { distribution: path },
+        revised(baseline.id, {
+          role: "exogenous",
+          temporal_status: "time_varying",
+          distribution: path,
+        }),
       ),
       parameters: {
         ...modelFixture.parameters,
@@ -340,7 +340,21 @@ describe("authored equations", () => {
         },
       },
     };
-    expect(block(model, baseline.id).law).toEqual({
+    const entities = indexModel(model);
+    const potential = {
+      id: "mechanism:00000000000000000001" as const,
+      kind: "potential" as const,
+      expression: binary("multiply", coefficient("decay", decay.id), x),
+    };
+    const effect = fixtureValue(entities.constructById.get(outcome.id));
+    expect(text(mechanismEquation(entities, potential, effect))).toBe(
+      "−∂/∂outcome [(−log(outcome_persistence) / 1 d) · outcome]",
+    );
+    expect(text(mechanismEquation(entities, potential, effect, true))).toBe(
+      "(−∂/∂outcome [(−log(outcome_persistence) / 1 d) · outcome])",
+    );
+
+    expect(stateLaw(model, fixtureValue(entities.constructById.get(baseline.id)))).toEqual({
       kind: "path",
       points: [
         { time: 0, value: 48 },
@@ -348,15 +362,22 @@ describe("authored equations", () => {
       ],
       timeOrigin: "1936-01-01T00:00:00Z",
     });
-    expect(text(fixtureValue(block(model).terms[0]).equation)).toBe(
-      "−∂/∂outcome [(−log(outcome_persistence) / 1 d) · outcome]",
-    );
-    // The reading that names the diffusion parameter first owns its law line.
-    expect(
-      block(model, treatment.id).parameters.map((line) => [line.owner, line.law.kind]),
-    ).toEqual([[{ kind: "indicator", id: indicator }, "joint"]]);
-    expect(block(model).parameters.map((line) => [line.parameter.id, line.law.kind])).toEqual([
-      [decay.id, "unassigned"],
-    ]);
+    expect(stateLaw(model, fixtureValue(entities.constructById.get(treatment.id)))).toEqual({
+      kind: "law",
+      law: model.distributions[path],
+    });
+    expect(stateLaw(model, effect)).toBeNull();
+
+    expect(parameterLaw(modelFixture, decay)).toEqual({
+      kind: "scalar",
+      law: modelFixture.distributions["distribution:00000000000000000001"],
+    });
+    expect(parameterLaw(model, fixtureValue(entities.parameterById.get(diffusion.id)))).toEqual({
+      kind: "joint",
+      law: model.distributions["distribution:00000000000000000002"],
+    });
+    expect(parameterLaw(model, fixtureValue(entities.parameterById.get(decay.id)))).toEqual({
+      kind: "unassigned",
+    });
   });
 });

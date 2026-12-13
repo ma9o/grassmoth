@@ -1,7 +1,7 @@
 "use client";
 
+import type { Point } from "@/lib/dag/geometry";
 import { orthoPath } from "@/lib/dag/ortho-path";
-import type { Point } from "@/lib/utils/dag-graph-layout";
 
 interface DagEdgeProps {
   /** Routed polyline from the layout: [start, ...bends, end]. */
@@ -26,7 +26,7 @@ function markerId(color: string): string {
 }
 
 /**
- * One routed causal edge: a softened-orthogonal line drawn directly from ELK's
+ * One routed causal edge: a softened-orthogonal line drawn directly from the layout's
  * routing, plus a fat transparent hit-path for hover. Color/width/dash are
  * supplied by the caller (structure status, or the simulation drift sign).
  */

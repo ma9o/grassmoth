@@ -1,3 +1,7 @@
+import { ChartFigure } from "@/components/charts/chart-figure";
+import { CHART_COLORS } from "@/components/charts/chart-tokens";
+import { DrawsChart } from "@/components/charts/draws-chart";
+import { extentOf } from "@/components/charts/plot-geometry";
 import { ResponseChart, SpecLawChart } from "@/components/charts/spec-chart";
 import { coefficientUses } from "@/lib/model-accessors";
 import type { ScopeContext } from "@/lib/model-asset/scope";
@@ -5,11 +9,60 @@ import type { EntitySelection } from "@/lib/model-asset/selection";
 import {
   glyphKey,
   plotsForSelection,
+  type ResponseAxis,
   type SpecGlyph,
   type SpecPlots,
 } from "@/lib/model-asset/spec-plots";
+import type { StateTrajectory } from "@/lib/model-asset/spec-trajectories";
 import { Hint, Section } from "../scope-primitives";
 import { ParameterLawSections } from "./law-sections";
+
+function TrajectorySection({ trajectory }: { readonly trajectory: StateTrajectory }) {
+  const title =
+    trajectory.kind === "paths" && trajectory.retained ? "Posterior trajectory" : "Trajectory law";
+  if (trajectory.kind === "unavailable") {
+    return (
+      <Section title={title} wide>
+        <Hint>{trajectory.reason}</Hint>
+      </Section>
+    );
+  }
+  const origin = trajectory.timeOrigin === "relative" ? null : trajectory.timeOrigin;
+  const span = extentOf(trajectory.times);
+  return (
+    <Section title={title} wide>
+      <ChartFigure
+        title={trajectory.retained ? "Saved posterior draws" : "Authored schedule"}
+        height={150}
+        note={trajectory.note}
+        {...(span ? { timeline: { domain: span, origin } } : {})}
+      >
+        {(view) => (
+          <DrawsChart
+            label={trajectory.label}
+            times={trajectory.times}
+            timeOrigin={origin}
+            height={view.height}
+            timeWindow={view.timeWindow}
+            layers={[
+              {
+                key: "trajectory",
+                label: trajectory.label,
+                color: trajectory.retained ? CHART_COLORS.posterior : CHART_COLORS.prior,
+                points: trajectory.times.length <= 1,
+                rows: trajectory.rows.map((values, index) => ({
+                  key: String(index),
+                  label: `Draw ${index + 1}`,
+                  values,
+                })),
+              },
+            ]}
+          />
+        )}
+      </ChartFigure>
+    </Section>
+  );
+}
 
 function distributionShapeHint(glyph: Extract<SpecGlyph, { kind: "distribution" }>): string | null {
   if (glyph.law.shape.kind !== "plot") return null;
@@ -31,28 +84,52 @@ function distributionShapeHint(glyph: Extract<SpecGlyph, { kind: "distribution" 
     : "Conditional law on its value axis. Each bell is scaled to its own peak.";
 }
 
-function GlyphSection({ glyph }: { readonly glyph: SpecGlyph }) {
-  if (glyph.kind === "distribution") {
-    const shapeHint = distributionShapeHint(glyph);
-    return (
-      <Section title={glyph.label} wide>
-        <SpecLawChart
-          law={glyph.law}
-          width={368}
-          height={112}
-          detail
-          showLabel={glyph.law.label !== glyph.label}
-        />
-        {shapeHint && <Hint>{shapeHint}</Hint>}
-        {glyph.uses.length > 0 && (
-          <Hint>
-            The fill uses the authored prior medians. The outline spans the conditional laws across
-            aligned parameter draws.
-          </Hint>
-        )}
-      </Section>
-    );
-  }
+function hasDistributionEnvelope(glyph: Extract<SpecGlyph, { kind: "distribution" }>): boolean {
+  if (glyph.uses.length > 0) return true;
+  if (!glyph.retained || glyph.law.shape.kind !== "plot") return false;
+  const { curve, atoms } = glyph.law.shape.value;
+  return curve.some((point) => point.max > point.min) || (atoms !== null && atoms[0] !== atoms[1]);
+}
+
+function axisHint(axis: ResponseAxis): string {
+  if (axis.law) return `${axis.label} · initial law`;
+  if (axis.given.length > 0) return `${axis.label} · first-day input on the schedule range`;
+  return `${axis.label} · saved trajectory range`;
+}
+
+function DistributionGlyphSection({
+  glyph,
+}: {
+  readonly glyph: Extract<SpecGlyph, { kind: "distribution" }>;
+}) {
+  const shapeHint = distributionShapeHint(glyph);
+  return (
+    <Section title={glyph.label} wide>
+      <SpecLawChart
+        law={glyph.law}
+        width={368}
+        height={112}
+        detail
+        showLabel={glyph.law.label !== glyph.label}
+        retained={glyph.retained}
+      />
+      {shapeHint && <Hint>{shapeHint}</Hint>}
+      {hasDistributionEnvelope(glyph) && (
+        <Hint>
+          {glyph.retained
+            ? "The fill is the pointwise median across aligned posterior draws. The outline spans all conditional laws."
+            : "The fill uses the authored prior medians. The outline spans the conditional laws across aligned parameter draws."}
+        </Hint>
+      )}
+    </Section>
+  );
+}
+
+function ResponseGlyphSection({
+  glyph,
+}: {
+  readonly glyph: Extract<SpecGlyph, { kind: "response" }>;
+}) {
   const several = glyph.slices.length > 1;
   const reading = glyph.selection.kind === "indicator";
   const singlePoint = glyph.slices.every(
@@ -75,12 +152,9 @@ function GlyphSection({ glyph }: { readonly glyph: SpecGlyph }) {
               output={glyph.output}
               detail
               reading={reading}
+              retained={glyph.retained}
             />
-            {axis && (
-              <Hint>
-                {axis.label} · {axis.law ? "initial law" : "first-day input on the schedule range"}
-              </Hint>
-            )}
+            {axis && <Hint>{axisHint(axis)}</Hint>}
           </div>
         );
       })}
@@ -93,18 +167,29 @@ function GlyphSection({ glyph }: { readonly glyph: SpecGlyph }) {
       )}
       {(glyph.uses.length > 0 || several) && (
         <Hint>
-          The solid line uses the authored prior medians. Outlines trace the outside of the aligned
-          curves.
-          {several &&
-            " The reference holds other states at their initial centres. Each outlined curve holds them at its own first-day values."}
+          {glyph.retained ? (
+            "The solid line is the pointwise median across aligned posterior draws. Outlines trace the outside of all curves."
+          ) : (
+            <>
+              The solid line uses the authored prior medians. Outlines trace the outside of the
+              aligned curves.
+              {several &&
+                " The reference holds other states at their initial centres. Each outlined curve holds them at its own first-day values."}
+            </>
+          )}
         </Hint>
       )}
-      {glyph.output?.kind === "draws" && (
+      {glyph.output?.kind === "samples" && (
         <Hint>Dots at right show the first-day outputs. {glyph.output.note}</Hint>
       )}
       {glyph.output?.kind === "unavailable" && <Hint>{glyph.output.reason}</Hint>}
     </Section>
   );
+}
+
+function GlyphSection({ glyph }: { readonly glyph: SpecGlyph }) {
+  if (glyph.kind === "distribution") return <DistributionGlyphSection glyph={glyph} />;
+  return <ResponseGlyphSection glyph={glyph} />;
 }
 
 export function SpecSections({
@@ -121,11 +206,13 @@ export function SpecSections({
     selection.kind === "construct" && !selection.glyph
       ? context.entities.constructById.get(selection.id)
       : undefined;
+  const trajectory = construct ? plots.trajectories.get(construct.id) : undefined;
   const uses = construct
     ? coefficientUses(construct.coefficients)
     : glyphs.flatMap((glyph) => glyph.uses);
   return (
     <>
+      {trajectory && <TrajectorySection trajectory={trajectory} />}
       {glyphs.map((glyph) => (
         <GlyphSection
           key={glyph.kind === "distribution" ? glyph.label : glyphKey(glyph.selection)}

@@ -1,30 +1,20 @@
 import type {
   BinaryOperator,
   CallExpression,
-  CausalEdgeSpec,
   CoefficientExpression,
   CoefficientRole,
   ConstructId,
   ConstructSpec,
-  DynamicalModelSpec,
   DynamicsMechanismSpec,
   Expression,
   IndicatorSpec,
   ObservationLawSpec,
-  ParameterId,
   ParameterSpec,
 } from "@grassmoth/api-types";
-import {
-  endsOf,
-  type MechanismTerm,
-  mechanismTerms,
-  readingOrder,
-} from "@/lib/dag/build-layered-causal-graph";
-import { coefficientUses } from "@/lib/model-accessors";
 import type { ModelEntities } from "./entities";
-import { intervalText, type ParameterLaw, parameterLaw, type StateLaw, stateLaw } from "./laws";
+import { intervalText } from "./laws";
 import { observationArguments } from "./observation-law";
-import { type EntitySelection, humanize } from "./selection";
+import { humanize } from "./selection";
 
 /** One piece of a typeset equation. A name carries the entity it refers to. */
 export type EquationToken =
@@ -353,18 +343,6 @@ export function readingLine(
   }
 }
 
-/** A mechanism as one term of the drift of the construct it drives. */
-interface DriftTerm {
-  readonly term: MechanismTerm;
-  readonly equation: Equation;
-}
-
-/** An incoming edge that declares no mechanism and that no term reads: only the link is authored. */
-interface EdgeLink {
-  readonly edge: CausalEdgeSpec;
-  readonly cause: ConstructSpec;
-}
-
 /** One of a construct's own coefficients: its diffusion or its initial state. */
 interface CoefficientLine {
   readonly operand: CoefficientExpression;
@@ -380,25 +358,6 @@ interface ReadingLine {
   readonly law: Equation | null;
 }
 
-interface ParameterLine {
-  readonly parameter: ParameterSpec;
-  /** The entity whose line names the parameter first; its own law section displays it. */
-  readonly owner: EntitySelection;
-  readonly law: ParameterLaw;
-}
-
-/** One construct's part of the model, in the order its card reads: what drives it, then its readings. */
-export interface ConstructEquations {
-  readonly construct: ConstructSpec;
-  readonly law: StateLaw | null;
-  readonly terms: readonly DriftTerm[];
-  readonly links: readonly EdgeLink[];
-  readonly coefficients: readonly CoefficientLine[];
-  readonly readings: readonly ReadingLine[];
-  /** Laws of the parameters this construct's lines are the first to name. */
-  readonly parameters: readonly ParameterLine[];
-}
-
 export function coefficientLine(
   entities: ModelEntities,
   operand: CoefficientExpression,
@@ -407,64 +366,4 @@ export function coefficientLine(
   const partner = other === undefined ? null : entities.constructById.get(other);
   if (partner === undefined) throw new Error(`Coefficient references absent construct ${other}`);
   return { operand, partner, equation: typesetCoefficient(entities, operand).phrases };
-}
-
-/** Each line's expressions with the entity that owns them, in reading order. */
-function ownedExpressions(construct: ConstructSpec, terms: readonly MechanismTerm[]) {
-  const own = { kind: "construct", id: construct.id } as const;
-  return [
-    ...terms.map((term) => ({ owner: term.owner, expressions: [term.mechanism.expression] })),
-    { owner: own, expressions: construct.coefficients },
-    ...construct.indicators.map((indicator) => ({
-      owner: { kind: "indicator", id: indicator.observation.id } as const,
-      expressions: indicator.likelihood
-        ? observationArguments(indicator.likelihood.law).map(([, value]) => value)
-        : [],
-    })),
-  ];
-}
-
-/**
- * The authored model as text, one block per construct in the graph's reading order. A mechanism
- * reads as a term of the drift of the construct it drives, as its card shows it as a row. Each
- * parameter's law follows the first block that names it.
- */
-export function modelEquations(
-  model: DynamicalModelSpec,
-  entities: ModelEntities,
-): readonly ConstructEquations[] {
-  const order = readingOrder(entities.constructs, entities.edges, model.outcome);
-  const rank = new Map(order.map((construct, index) => [construct.id, index] as const));
-  const named = new Set<ParameterId>();
-  return order.map((construct) => {
-    const terms = mechanismTerms(construct, entities.edges, rank);
-    const parameters = ownedExpressions(construct, terms).flatMap(({ owner, expressions }) =>
-      coefficientUses(expressions).flatMap(({ parameterId }): ParameterLine[] => {
-        const parameter = entities.parameterById.get(parameterId);
-        if (!parameter) throw new Error(`Equation references absent parameter ${parameterId}`);
-        if (named.has(parameterId)) return [];
-        named.add(parameterId);
-        return [{ parameter, owner, law: parameterLaw(model, parameter) }];
-      }),
-    );
-    return {
-      construct,
-      law: stateLaw(model, construct),
-      terms: terms.map((term, index) => ({
-        term,
-        equation: mechanismEquation(entities, term.mechanism, construct, index > 0),
-      })),
-      links: entities.edges
-        .filter((edge) => edge.effect.id === construct.id && endsOf(edge, terms).length === 0)
-        .toSorted((a, b) => (rank.get(a.cause.id) ?? 0) - (rank.get(b.cause.id) ?? 0))
-        .map((edge) => {
-          const cause = entities.constructById.get(edge.cause.id);
-          if (!cause) throw new Error(`Edge endpoint ${edge.cause.id} is not a construct.`);
-          return { edge, cause };
-        }),
-      coefficients: construct.coefficients.map((operand) => coefficientLine(entities, operand)),
-      readings: construct.indicators.map((indicator) => readingLine(entities, indicator, false)),
-      parameters,
-    };
-  });
 }

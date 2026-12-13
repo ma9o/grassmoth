@@ -1,29 +1,36 @@
 "use client";
 
-import type { ActionId, ConstructSpec, IndicatorSpec, ModelSnapshot } from "@grassmoth/api-types";
-import type { MechanismRow } from "@/lib/dag/build-layered-causal-graph";
+import type {
+  ActionId,
+  ConstructSpec,
+  IndicatorEmpiricalProfile,
+  IndicatorId,
+  IndicatorSpec,
+  ModelSnapshot,
+} from "@grassmoth/api-types";
+import { useMemo } from "react";
+import type { LayeredGraphNodeMeta } from "@/lib/dag/build-layered-causal-graph";
+import { INDICATOR_LAW_HEIGHT, type IndicatorStackStyle } from "@/lib/dag/indicator-layout";
 import { COMPARISON_COLORS } from "@/lib/dag/palette";
 import {
   CANVAS_PADDING,
   type LayeredGraphOptions,
   useLayeredGraph,
 } from "@/lib/dag/use-layered-graph";
-import type { DataComparisonView } from "@/lib/model-asset/data-comparison";
-import { type FlowPlot, modelFlowPlots } from "@/lib/model-asset/flow-plots";
+import type { DataComparisonView, DataVariableView } from "@/lib/model-asset/data-comparison";
 import { entityFailures } from "@/lib/model-asset/inspector";
 import type { SimulationPathsView } from "@/lib/model-asset/result-values";
-import { type EntitySelection, humanize, mechanismName } from "@/lib/model-asset/selection";
+import type { EntitySelection } from "@/lib/model-asset/selection";
 import { glyphKey, viewedSpecPlots } from "@/lib/model-asset/spec-plots";
 import { DagCanvasFrame, DagSvg } from "../core/dag-canvas";
-import { DagEdge } from "../core/dag-edge";
 import { DagZoomControls } from "../core/dag-zoom-controls";
 import { type PreparedRow, stateGeometry } from "./layered-card-strip";
 import { LayeredComparisonOverlay } from "./layered-comparison-overlay";
-import { ConstructCard, MechanismRowView } from "./layered-construct-card";
+import { ConstructCard } from "./layered-construct-card";
 import { ExogenousChip } from "./layered-exogenous-chip";
 import { FunctionNode, SpecConnection } from "./layered-function-nodes";
-import { assignmentLabel, graphButton, plotTitle } from "./layered-graph-marks";
-import { IndicatorNodes } from "./layered-indicator-nodes";
+import { assignmentLabel } from "./layered-graph-marks";
+import { type IndicatorActionView, IndicatorNodes } from "./layered-indicator-nodes";
 import type { SpecView } from "./layered-spec-glyphs";
 import { type ConstructState, StateColumn, type StateView } from "./layered-state-column";
 
@@ -46,35 +53,88 @@ function preparedRows(
   });
 }
 
-/** A mechanism row's hover text: whose term it is, the states it reads and its chart. */
-function mechanismDescription({
-  row,
-  owner,
-  reads,
-  plot,
-}: {
-  readonly row: MechanismRow;
-  readonly owner: string;
-  readonly reads: readonly string[];
-  readonly plot: FlowPlot | undefined;
-}): string {
-  return [
-    `${mechanismName(row.mechanism.id)} (${row.mechanism.kind}) · ${owner}`,
-    reads.length > 0 ? `Reads ${reads.join(", ")}` : "Reads no state",
-    ...(plot ? [plotTitle(plot)] : []),
-  ].join("\n");
+function predictiveFailures(variable: DataVariableView | undefined): readonly string[] {
+  const evaluation = variable?.predictive?.evaluation ?? null;
+  if (!evaluation || "kind" in evaluation) return [];
+  return evaluation.findings
+    .filter((finding) => finding.kind !== "evaluated" || finding.outcome !== "passed")
+    .map((finding) => (finding.kind === "evaluated" ? finding.evidence.note : finding.detail));
+}
+
+function buildIndicatorStyle(
+  dataDiff: DataComparisonView | null,
+  simulationPaths: SimulationPathsView | null,
+  profile: ModelSnapshot["profile"],
+  step: ActionId | null,
+): IndicatorStackStyle {
+  if (dataDiff !== null) {
+    const byId = new Map(dataDiff.variables.map((variable) => [variable.indicator_id, variable]));
+    const observedVsReplicates = (dataDiff.left.length === 1) !== (dataDiff.right.length === 1);
+    return {
+      chartHeight: 60,
+      caption: (id) => {
+        const variable = byId.get(id);
+        if (!variable) return null;
+        return [
+          variable.predictive || observedVsReplicates
+            ? "Observations vs replicates"
+            : "Left vs right histories",
+        ];
+      },
+    };
+  }
+  if (simulationPaths !== null) {
+    return {
+      chartHeight: 60,
+      caption: (id) => {
+        const readings = simulationPaths.indicators[id];
+        if (!readings) return null;
+        return [readings.reference.length > 0 ? "Action vs reference" : "Simulated readings"];
+      },
+    };
+  }
+  if (step === "prepare_data") {
+    return {
+      chartHeight: 44,
+      caption: (id) => {
+        const empirical = profile?.indicators[id]?.profile;
+        return empirical ? [`Prepared · n = ${empirical.n_obs.toLocaleString()}`] : null;
+      },
+    };
+  }
+  return { chartHeight: INDICATOR_LAW_HEIGHT };
+}
+
+function isCompared(construct: ConstructSpec, dataDiff: DataComparisonView | null): boolean {
+  return (
+    dataDiff !== null &&
+    construct.indicators.some((indicator) =>
+      dataDiff.variables.some((variable) => variable.indicator_id === indicator.observation.id),
+    )
+  );
+}
+
+function nodeFailures(
+  meta: LayeredGraphNodeMeta,
+  modelSnapshot: ModelSnapshot,
+  dataDiff: DataComparisonView | null,
+  indicatorFailures: (id: IndicatorId) => readonly string[],
+): readonly string[] {
+  if (dataDiff === null) return entityFailures(modelSnapshot, meta.construct);
+  if (meta.kind === "exogenous") {
+    return meta.construct.indicators.flatMap((indicator) =>
+      indicatorFailures(indicator.observation.id),
+    );
+  }
+  return [];
 }
 
 /**
- * The state the selected action left, one part at a glance. Each construct is a card whose
- * mechanism rows feed its own column, and each edge ends on the rows that read its cause.
- * An edge is instantaneous, since its mechanism reads the cause's current state, and is drawn
- * solid. What leaves the current time slice for the next is dashed: the arrow each time-varying
- * construct sends to itself. Exogenous constructs are chips with their path. Cards show current laws or posteriors,
- * prepared data or simulated draws, and a single mark when a check on them failed; the details
- * pane holds the depth. A data_diff leaf overlays every saved replicate and the observations on
- * indicator rows, or marks added, removed and revised observations in comparison colours.
- * Latent-only constructs and edges recede.
+ * The state the selected action left, one part at a glance. Every action uses the unified spec
+ * layout: exogenous chips above their first effect, mechanism functions before the states they
+ * drive, measurement functions and indicator nodes indented below each endogenous state.
+ * States show their own laws, retained trajectories, or simulated draws; indicator nodes show
+ * their reading law, prepared profile, simulated readings, or compared histories.
  */
 export function LayeredCausalGraph({
   modelSnapshot,
@@ -87,9 +147,12 @@ export function LayeredCausalGraph({
   onSelect,
   step = null,
 }: LayeredCausalGraphProps) {
-  const plots = viewedSpecPlots(modelSnapshot, step);
+  const plots = viewedSpecPlots(modelSnapshot);
+  const indicatorStyle = useMemo(
+    () => buildIndicatorStyle(dataDiff, simulationPaths, modelSnapshot.profile, step),
+    [dataDiff, simulationPaths, modelSnapshot.profile, step],
+  );
   const {
-    visible,
     setHovered,
     zoom,
     setZoom,
@@ -100,26 +163,19 @@ export function LayeredCausalGraph({
     topology,
     authored,
     nodes,
-    arrows,
     width,
-    isLayouting,
     difference,
     nodeStatuses,
     indicatorsByConstruct,
     simulationResult,
     focused,
-    edgeVisual,
-    carryVisual,
-  } = useLayeredGraph({ modelSnapshot, entities, simulation, comparison, selection }, plots);
+  } = useLayeredGraph(
+    { modelSnapshot, entities, simulation, comparison, selection },
+    plots,
+    indicatorStyle,
+  );
   const { density } = topology;
-  const editing = step === "edit_model";
   const selectedNode = selection?.kind === "construct" && !selection.glyph ? selection.id : null;
-  const flows =
-    modelSnapshot.dynamical_model_spec && (visible.has("specification") || visible.has("fit"))
-      ? modelFlowPlots(modelSnapshot.dynamical_model_spec)
-      : null;
-  const name = (id: ConstructSpec["id"]) => humanize(entities.constructById.get(id)?.name ?? id);
-  const firstArrow = new Set<string>();
   const timeOrigin = simulationResult?.evidence.time_origin ?? null;
   const selectedKey = selection ? glyphKey(selection) : null;
   const selectNode = (node: EntitySelection) =>
@@ -129,18 +185,42 @@ export function LayeredCausalGraph({
     spec,
     geometry: stateGeometry(density),
     zoom,
-    flows,
     simulationPaths,
     dataDiff,
-    editing,
     selectIndicator: (id) => onSelect({ kind: "indicator", id }),
   };
 
-  const compared = (construct: ConstructSpec) =>
-    dataDiff !== null &&
-    construct.indicators.some((indicator) =>
-      dataDiff.variables.some((variable) => variable.indicator_id === indicator.observation.id),
+  const preparedByIndicator = useMemo((): ReadonlyMap<
+    IndicatorId,
+    IndicatorEmpiricalProfile
+  > | null => {
+    if (step !== "prepare_data") return null;
+    return new Map(
+      entities.indicators.flatMap((indicator) => {
+        const profile = modelSnapshot.profile?.indicators[indicator.observation.id]?.profile;
+        return profile ? [[indicator.observation.id, profile] as const] : [];
+      }),
     );
+  }, [step, entities.indicators, modelSnapshot.profile]);
+
+  const indicatorFailures = (id: IndicatorId): readonly string[] => {
+    const indicator = entities.indicatorById.get(id);
+    const own = indicator ? entityFailures(modelSnapshot, indicator) : [];
+    if (!dataDiff) return own;
+    const variable = dataDiff.variables.find((item) => item.indicator_id === id);
+    return [...own, ...predictiveFailures(variable)];
+  };
+
+  const indicatorActionView: IndicatorActionView = {
+    prepared: preparedByIndicator,
+    simulationPaths,
+    dataDiff,
+    failuresFor: indicatorFailures,
+    zoom,
+  };
+
+  const observationAction = dataDiff !== null || step === "prepare_data";
+
   /** What a construct shows for the viewed state: its data, draws or laws. */
   const stateOf = (construct: ConstructSpec): ConstructState => {
     const indicators = indicatorsByConstruct.get(construct.id) ?? [];
@@ -161,229 +241,137 @@ export function LayeredCausalGraph({
     };
   };
 
-  /** One mechanism as a row of its effect's card; selecting it selects its owner. */
-  const mechanismRow = (construct: ConstructSpec, row: MechanismRow) => {
-    const owner = row.owner;
-    const edge = owner.kind === "edge" ? entities.edgeById.get(owner.id) : undefined;
-    const plot = flows?.mechanisms.get(row.mechanism.id);
-    return (
-      <MechanismRowView
-        key={row.mechanism.id}
-        row={row}
-        density={density}
-        plot={plot}
-        description={mechanismDescription({
-          row,
-          owner: edge
-            ? `on ${name(edge.cause.id)} → ${name(edge.effect.id)}`
-            : `${name(construct.id)}'s own dynamics`,
-          reads: row.reads.map((id) => name(id)),
-          plot,
-        })}
-        failures={edge && !dataDiff ? entityFailures(modelSnapshot, edge) : []}
-        zoom={zoom}
-        selected={
-          selection?.kind === "edge" &&
-          selection.id === owner.id &&
-          (!selection.glyph || selection.glyph === row.mechanism.id)
-        }
-        dimmed={
-          dataDiff !== null || (focused !== null && !focused.mechanisms.has(row.mechanism.id))
-        }
-        onSelect={editing ? null : () => selectNode(owner)}
-        onHover={(hovered) => {
-          setHovered(hovered ? { kind: "mechanism", id: row.mechanism.id } : null);
-        }}
-      />
-    );
-  };
-
   const canvas = (
     <DagCanvasFrame onBackgroundClick={() => onSelect(null)}>
-      {isLayouting ? (
-        <div className="h-full animate-pulse rounded-xl bg-slate-100" />
-      ) : (
-        <DagSvg
-          contentWidth={difference.width + CANVAS_PADDING * 2}
-          contentHeight={difference.height + CANVAS_PADDING * 2}
-          zoom={zoom}
-          style={{
-            marginLeft: Math.max(0, (pane.width - 14 - (width + CANVAS_PADDING * 2) * zoom) / 2),
-            overflow: "visible",
-          }}
-          role={editing ? "group" : "img"}
-          aria-label="Layered causal graph"
-        >
-          <g transform={`translate(${CANVAS_PADDING},${CANVAS_PADDING})`}>
-            {authored?.links.map((link) => (
-              <SpecConnection
-                key={`${link.source}>${link.target}`}
-                link={link}
-                labels={authored.labels}
-                focused={focused}
-                selection={selection}
-                change={
-                  link.selection.kind === "edge"
-                    ? difference.edgeChanges.get(link.selection.id)
-                    : undefined
-                }
-                zoom={zoom}
-              />
-            ))}
-            {arrows.map((arrow) => {
-              const carry = topology.carryMeta.get(arrow.id);
-              if (carry) {
-                const visual = carryVisual(carry);
-                const { construct } = carry;
-                return (
-                  <g
-                    key={arrow.id}
-                    data-carry-id={construct.id}
-                    onClick={
-                      editing
-                        ? undefined
-                        : () => selectNode({ kind: "construct", id: construct.id })
-                    }
-                  >
-                    <title>{`${name(construct.id)} carries into the next time slice`}</title>
-                    <DagEdge
-                      interactive={!editing}
-                      points={arrow.points}
-                      color={visual.color}
-                      width={1.7}
-                      opacity={dataDiff ? 0.15 : visual.opacity}
-                      highlighted={visual.highlighted}
-                      dashed
-                    />
-                  </g>
-                );
+      <DagSvg
+        contentWidth={difference.width + CANVAS_PADDING * 2}
+        contentHeight={difference.height + CANVAS_PADDING * 2}
+        zoom={zoom}
+        style={{
+          marginLeft: Math.max(0, (pane.width - 14 - (width + CANVAS_PADDING * 2) * zoom) / 2),
+          overflow: "visible",
+        }}
+        role="group"
+        aria-label="Layered causal graph"
+      >
+        <g transform={`translate(${CANVAS_PADDING},${CANVAS_PADDING})`}>
+          {authored?.links.map((link) => (
+            <SpecConnection
+              key={`${link.source}>${link.target}>${link.selection.id}`}
+              link={link}
+              labels={authored.labels}
+              focused={focused}
+              selection={selection}
+              change={
+                link.selection.kind === "edge"
+                  ? difference.edgeChanges.get(link.selection.id)
+                  : undefined
               }
-              const meta = topology.arrowMeta.get(arrow.id);
-              if (!meta) return null;
-              const visual = edgeVisual(meta);
-              const { edge } = meta;
-              const first = !firstArrow.has(edge.id);
-              firstArrow.add(edge.id);
-              const select = () => selectNode({ kind: "edge", id: edge.id });
-              return (
-                <g
-                  key={arrow.id}
-                  data-edge-id={edge.id}
-                  data-change={visual.change}
-                  {...graphButton(editing ? null : select, first ? 0 : -1)}
-                  aria-label={`${name(meta.cause.id)} → ${name(meta.effect.id)}`}
-                >
-                  <DagEdge
-                    interactive={!editing}
-                    points={arrow.points}
-                    color={visual.color}
-                    width={visual.width}
-                    opacity={dataDiff ? 0.15 : visual.opacity}
-                    highlighted={visual.highlighted}
-                    onHoverChange={(hovered) =>
-                      setHovered(hovered ? { kind: "edge", id: edge.id } : null)
-                    }
-                  />
-                </g>
-              );
-            })}
+              zoom={zoom}
+              receded={observationAction}
+              onSelect={selectNode}
+              onFocus={setHovered}
+            />
+          ))}
 
-            {nodes.map((node) => {
-              const meta = topology.nodeMeta.get(node.id);
-              if (!meta) return null;
-              const { construct } = meta;
-              const boxes = authored?.indicators.get(construct.id);
-              const constructChange = difference.constructChanges.get(construct.id);
-              const dimmed =
-                (focused !== null && !focused.constructs.has(construct.id)) ||
-                (dataDiff !== null && !compared(construct));
-              const selected = selectedNode === construct.id;
-              const select = () => selectNode({ kind: "construct", id: construct.id });
-              const status = nodeStatuses.get(construct.id) ?? undefined;
-              const state = stateOf(construct);
-              const failures = dataDiff ? [] : entityFailures(modelSnapshot, construct);
-              return (
-                <g
-                  key={node.id}
-                  data-node-id={node.id}
-                  data-change={constructChange}
-                  transform={`translate(${node.x},${node.y})`}
-                >
-                  {meta.kind === "exogenous" ? (
-                    <ExogenousChip
-                      density={density}
-                      view={view}
-                      state={state}
-                      status={status}
-                      failures={failures}
-                      timeOrigin={timeOrigin}
-                      selected={selected}
-                      dimmed={dimmed}
-                      onSelect={select}
-                    />
-                  ) : (
-                    <ConstructCard
-                      construct={construct}
-                      width={node.width}
-                      height={node.height}
-                      rowsWidth={!authored && meta.rows.length > 0 ? density.row.width : 0}
-                      geometry={view.geometry}
-                      isOutcome={construct.id === outcome}
-                      failures={failures}
-                      status={status}
-                      assignments={state.assignments}
-                      timeOrigin={timeOrigin}
-                      selected={selected}
-                      dimmed={dimmed}
-                      onSelect={select}
-                      rows={authored ? null : meta.rows.map((row) => mechanismRow(construct, row))}
-                    >
-                      <StateColumn view={view} state={state} />
-                    </ConstructCard>
-                  )}
-                  {spec && boxes && (
-                    <IndicatorNodes
-                      boxes={boxes}
-                      spec={spec}
-                      focused={focused}
-                      onFocus={setHovered}
-                    />
-                  )}
-                  {constructChange !== undefined && (
-                    <rect
-                      x={-3}
-                      y={-3}
-                      width={node.width + 6}
-                      height={node.height + 6}
-                      rx={12}
-                      fill="none"
-                      stroke={COMPARISON_COLORS[constructChange]}
-                      strokeWidth={2 / zoom}
-                    />
-                  )}
-                </g>
-              );
-            })}
-            {authored &&
-              spec &&
-              authored.functions.map((box) => {
-                const owner = box.glyph.selection;
-                const edge = owner.kind === "edge" ? entities.edgeById.get(owner.id) : undefined;
-                return (
-                  <FunctionNode
-                    key={box.id}
-                    box={box}
+          {nodes.map((node) => {
+            const meta = topology.nodeMeta.get(node.id);
+            if (!meta) return null;
+            const { construct } = meta;
+            const boxes = authored?.indicators.get(construct.id);
+            const constructChange = difference.constructChanges.get(construct.id);
+            const dimmed = focused !== null && !focused.constructs.has(construct.id);
+            const selected = selectedNode === construct.id;
+            const select = () => selectNode({ kind: "construct", id: construct.id });
+            const status = nodeStatuses.get(construct.id) ?? undefined;
+            const state = stateOf(construct);
+            const failures = nodeFailures(meta, modelSnapshot, dataDiff, indicatorFailures);
+            const chipReceded =
+              (dataDiff !== null && !isCompared(construct, dataDiff)) ||
+              (step === "prepare_data" && state.prepared.length === 0);
+            return (
+              <g
+                key={node.id}
+                data-node-id={node.id}
+                data-change={constructChange}
+                transform={`translate(${node.x},${node.y})`}
+              >
+                {meta.kind === "exogenous" ? (
+                  <ExogenousChip
+                    density={density}
+                    view={view}
+                    state={state}
+                    status={status}
+                    failures={failures}
+                    timeOrigin={timeOrigin}
+                    selected={selected}
+                    dimmed={dimmed}
+                    receded={chipReceded && focused === null}
+                    onSelect={select}
+                  />
+                ) : (
+                  <ConstructCard
+                    construct={construct}
+                    width={node.width}
+                    height={node.height}
+                    geometry={view.geometry}
+                    isOutcome={construct.id === outcome}
+                    failures={failures}
+                    status={status}
+                    assignments={state.assignments}
+                    timeOrigin={timeOrigin}
+                    selected={selected}
+                    dimmed={dimmed}
+                    receded={observationAction && focused === null}
+                    onSelect={select}
+                  >
+                    <StateColumn view={view} state={state} />
+                  </ConstructCard>
+                )}
+                {spec && boxes && (
+                  <IndicatorNodes
+                    boxes={boxes}
                     spec={spec}
                     focused={focused}
                     onFocus={setHovered}
-                    failures={edge ? entityFailures(modelSnapshot, edge) : []}
+                    actionView={indicatorActionView}
                   />
-                );
-              })}
-            {comparison && <LayeredComparisonOverlay overlay={difference} zoom={zoom} />}
-          </g>
-        </DagSvg>
-      )}
+                )}
+                {constructChange !== undefined && (
+                  <rect
+                    x={-3}
+                    y={-3}
+                    width={node.width + 6}
+                    height={node.height + 6}
+                    rx={12}
+                    fill="none"
+                    stroke={COMPARISON_COLORS[constructChange]}
+                    strokeWidth={2 / zoom}
+                  />
+                )}
+              </g>
+            );
+          })}
+          {authored &&
+            spec &&
+            authored.functions.map((box) => {
+              const owner = box.glyph.selection;
+              const edge = owner.kind === "edge" ? entities.edgeById.get(owner.id) : undefined;
+              return (
+                <FunctionNode
+                  key={box.id}
+                  box={box}
+                  spec={spec}
+                  focused={focused}
+                  onFocus={setHovered}
+                  failures={edge ? entityFailures(modelSnapshot, edge) : []}
+                  receded={observationAction}
+                />
+              );
+            })}
+          {comparison && <LayeredComparisonOverlay overlay={difference} zoom={zoom} />}
+        </g>
+      </DagSvg>
     </DagCanvasFrame>
   );
 

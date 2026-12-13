@@ -1,5 +1,5 @@
 import type { ConstructId, EdgeId, IndicatorId, MechanismId } from "@grassmoth/api-types";
-import { expressionStates } from "@/lib/model-asset/flow-plots";
+import { expressionStates } from "@/lib/model-asset/expression-evaluation";
 import { observationArguments } from "@/lib/model-asset/observation-law";
 import type { EntitySelection } from "@/lib/model-asset/selection";
 import type {

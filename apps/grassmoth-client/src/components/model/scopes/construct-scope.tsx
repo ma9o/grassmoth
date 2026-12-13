@@ -1,65 +1,30 @@
 import type { ConstructId, ConstructSpec } from "@grassmoth/api-types";
-import { type ReactNode, useState } from "react";
-import { modelFlowPlots } from "@/lib/model-asset/flow-plots";
 import { constructPresentation } from "@/lib/model-asset/inspector";
-import { ownLawUses } from "@/lib/model-asset/laws";
 import type { ScopeContext } from "@/lib/model-asset/scope";
-import { humanize, mechanismName } from "@/lib/model-asset/selection";
+import { humanize } from "@/lib/model-asset/selection";
 import { Callout, KeyValue, OwnerLink, Prose, Section, StatusIcon } from "../scope-primitives";
-import { EdgeScope } from "./edge-scope";
-import { FlowSection } from "./flow-sections";
-import { IndicatorScope } from "./indicator-scope";
-import { LawSections, SimulatedHistory } from "./law-sections";
+import { SimulatedHistory } from "./law-sections";
 import { Reasoning } from "./reasoning";
-
-/** Open a component in its owning node's details without changing the graph selection. */
-function ComponentDetails({
-  name,
-  children,
-}: {
-  readonly name: string;
-  readonly children: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer font-medium">{name}</summary>
-      {open && <div className="mt-2 space-y-3">{children}</div>}
-    </details>
-  );
-}
 
 export function ConstructScope({
   context,
   id,
-  editReadings,
 }: {
   readonly context: ScopeContext;
   readonly id: ConstructId;
-  readonly editReadings: "nodes" | "rows" | null;
 }) {
   const scope = constructPresentation(context, id);
   if (!scope) return null;
   const { modelSnapshot, construct, indicators } = scope;
-  const splitEndogenous = editReadings === "nodes" && construct.role === "endogenous";
-  const embedded =
-    editReadings === "rows" || (editReadings === "nodes" && construct.role === "exogenous");
-  const incoming =
-    editReadings === null
-      ? []
-      : context.entities.edges.filter(
-          (edge) =>
-            edge.effect.id === id && (editReadings === "rows" || edge.mechanisms.length === 0),
-        );
+  const incoming = context.entities.edges.filter(
+    (edge) => edge.effect.id === id && edge.mechanisms.length === 0,
+  );
   const latent = modelSnapshot.fit?.inference_diagnostics?.per_latent?.find(
     (item) => item.subject.id === id,
   );
-  const flows =
-    !splitEndogenous && modelSnapshot.dynamical_model_spec
-      ? modelFlowPlots(modelSnapshot.dynamical_model_spec)
-      : null;
   return (
     <>
+      <SimulatedHistory context={context} id={id} kind="states" />
       <Section title="Structure">
         <Reasoning value={construct.reasoning} />
         <details className="text-xs">
@@ -75,68 +40,35 @@ export function ConstructScope({
         </details>
       </Section>
       {indicators.length > 0 && (
-        <Section title="Indicators" wide={embedded}>
+        <Section title="Indicators">
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {indicators.map((indicator) => (
               <li key={indicator.observation.id}>
-                {embedded ? (
-                  <ComponentDetails name={humanize(indicator.observation.name)}>
-                    <IndicatorScope context={context} id={indicator.observation.id} />
-                  </ComponentDetails>
-                ) : (
-                  <OwnerLink
-                    onClick={() =>
-                      context.select({ kind: "indicator", id: indicator.observation.id })
-                    }
-                  >
-                    {humanize(indicator.observation.name)}
-                  </OwnerLink>
-                )}
+                <OwnerLink
+                  onClick={() =>
+                    context.select({ kind: "indicator", id: indicator.observation.id })
+                  }
+                >
+                  {humanize(indicator.observation.name)}
+                </OwnerLink>
               </li>
             ))}
           </ul>
         </Section>
       )}
       {incoming.length > 0 && (
-        <Section title="Incoming relationships" wide>
-          {incoming.map((edge) => (
-            <ComponentDetails
-              key={edge.id}
-              name={`${humanize(context.entities.constructById.get(edge.cause.id)?.name ?? edge.cause.id)} → ${humanize(construct.name)}`}
-            >
-              <EdgeScope context={context} id={edge.id} />
-            </ComponentDetails>
-          ))}
+        <Section title="Incoming relationships">
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {incoming.map((edge) => (
+              <li key={edge.id}>
+                <OwnerLink onClick={() => context.select({ kind: "edge", id: edge.id })}>
+                  {`${humanize(context.entities.constructById.get(edge.cause.id)?.name ?? edge.cause.id)} → ${humanize(construct.name)}`}
+                </OwnerLink>
+              </li>
+            ))}
+          </ul>
         </Section>
       )}
-      {!splitEndogenous && (
-        <FlowSection
-          title={construct.role === "exogenous" ? "Trajectory law" : "State distribution"}
-          plot={flows?.constructs.get(id)}
-        />
-      )}
-      {editReadings === "rows" && flows && (
-        <>
-          {[...construct.dynamics, ...incoming.flatMap((edge) => edge.mechanisms)].map((term) => (
-            <FlowSection
-              key={term.id}
-              title={mechanismName(term.id)}
-              plot={flows.mechanisms.get(term.id)}
-            />
-          ))}
-          {indicators.map(({ observation }) => (
-            <FlowSection
-              key={observation.id}
-              title={humanize(observation.name)}
-              plot={flows.indicators.get(observation.id)}
-            />
-          ))}
-        </>
-      )}
-      {!splitEndogenous && construct.dynamics.length > 0 && (
-        <FlowSection title="Intrinsic drift" plot={flows?.intrinsic.get(id)} />
-      )}
-      {!splitEndogenous && <LawSections context={context} uses={ownLawUses(construct)} />}
       {latent && (
         <Section title="Latent convergence">
           <Prose>
@@ -153,7 +85,6 @@ export function ConstructScope({
           />
         </Section>
       )}
-      <SimulatedHistory context={context} id={id} kind="states" />
 
       {modelSnapshot.identification?.treatments[id] && (
         <Section title="Identification">

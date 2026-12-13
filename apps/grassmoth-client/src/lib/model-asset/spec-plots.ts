@@ -1,5 +1,4 @@
 import type {
-  ActionId,
   ConstructId,
   ConstructSpec,
   DynamicalModelSpec,
@@ -13,17 +12,15 @@ import {
   coefficientUses,
   modelConstructs,
   modelEdges,
-  presentEntries,
 } from "@/lib/model-accessors";
-import { formatModelDate } from "@/lib/utils/format";
 import {
   type ExpressionInputs,
   type ExpressionValue,
+  expressionStates,
   finiteValue,
   mechanismDrift,
   PlotUnavailable,
 } from "./expression-evaluation";
-import { expressionStates, type FlowPlot, type ModelFlowPlots, modelFlowPlots } from "./flow-plots";
 import { type ModelDraws, modelDraws } from "./model-draws";
 import { type EntitySelection, humanize, mechanismName } from "./selection";
 import { readingArguments, readingLawPlot } from "./spec-reading-law";
@@ -36,6 +33,17 @@ import {
   type SpecLawPlot,
   stateLawPlot,
 } from "./spec-state-law";
+import {
+  constructTrajectories,
+  expectedReadingSamples,
+  firstDayStateValues,
+  isRetainedDistribution,
+  mechanismOutputSamples,
+  median,
+  type OutputSamples,
+  type StateTrajectory,
+  usesRetainedLaw,
+} from "./spec-trajectories";
 
 export interface ResponseAxis {
   readonly id: ConstructId;
@@ -58,7 +66,8 @@ interface GlyphOwner {
   readonly construct: ConstructId;
   readonly label: string;
   readonly uses: readonly CoefficientUse[];
-  readonly output: FlowPlot | undefined;
+  readonly output: OutputSamples | undefined;
+  readonly retained: boolean;
 }
 
 export type SpecGlyph = GlyphOwner &
@@ -75,20 +84,23 @@ export function glyphKey(selection: EntitySelection): string {
   return "glyph" in selection ? `${selection.id}/${selection.glyph}` : selection.id;
 }
 
-export type SpecPlots = ReadonlyMap<string, SpecGlyph>;
+export interface SpecPlots {
+  readonly glyphs: ReadonlyMap<string, SpecGlyph>;
+  readonly trajectories: ReadonlyMap<ConstructId, StateTrajectory>;
+}
 
 /** Both laws belong to the state card. Each response function has its own node. */
 export function stateLawGlyphs(plots: SpecPlots, id: ConstructId) {
-  return [plots.get(`${id}/initial`), plots.get(`${id}/noise`)].filter(
+  return [plots.glyphs.get(`${id}/initial`), plots.glyphs.get(`${id}/noise`)].filter(
     (glyph) => glyph?.kind === "distribution",
   );
 }
 
 export function plotsForSelection(plots: SpecPlots, selection: EntitySelection) {
-  const exact = plots.get(glyphKey(selection));
+  const exact = plots.glyphs.get(glyphKey(selection));
   if (exact) return [exact];
   if (selection.kind === "construct") return stateLawGlyphs(plots, selection.id);
-  return [...plots.values()].filter((glyph) => glyph.selection.id === selection.id);
+  return [...plots.glyphs.values()].filter((glyph) => glyph.selection.id === selection.id);
 }
 
 /** A sweep changes only the abscissa. Resolve each coefficient coordinate once per draw. */
@@ -107,6 +119,24 @@ function sweepInputs(inputs: ExpressionInputs): ExpressionInputs {
   };
 }
 
+function evaluateAtPoint(
+  axis: ResponseAxis | null,
+  x: number,
+  inputs: ExpressionInputs,
+  evaluate: (inputs: ExpressionInputs) => number,
+): number {
+  return finiteValue(
+    evaluate(
+      axis
+        ? {
+            parameter: inputs.parameter,
+            state: (id) => (id === axis.id ? x : inputs.state(id)),
+          }
+        : inputs,
+    ),
+  );
+}
+
 /** A median-parameter reference and the outside of all the aligned display curves. */
 function responsePoints(
   axis: ResponseAxis | null,
@@ -115,55 +145,75 @@ function responsePoints(
   evaluate: (inputs: ExpressionInputs) => number,
 ): LawPoint[] {
   return (axis ? plotGrid(axis.domain, 64) : [0]).map((x) => {
-    const at = (inputs: ExpressionInputs) =>
-      finiteValue(
-        evaluate(
-          axis
-            ? {
-                parameter: inputs.parameter,
-                state: (id) => (id === axis.id ? x : inputs.state(id)),
-              }
-            : inputs,
-        ),
-      );
-    const value = at(reference);
-    const heights = draws.length > 0 ? draws.map((inputs) => at(inputs)) : [value];
+    const value = evaluateAtPoint(axis, x, reference, evaluate);
+    const heights =
+      draws.length > 0
+        ? draws.map((inputs) => evaluateAtPoint(axis, x, inputs, evaluate))
+        : [value];
     return { x, value, min: Math.min(...heights), max: Math.max(...heights) };
   });
 }
 
-function inputAxis(
-  id: ConstructId,
-  model: DynamicalModelSpec,
-  initial: ReadonlyMap<ConstructId, SpecLawPlot>,
-  flows: ModelFlowPlots,
-): ResponseAxis {
-  const label = humanize(model.constructs[id]?.name ?? id);
-  const law = initial.get(id);
+/** Median and outer envelope across all aligned posterior display curves. */
+function responsePointsFromDraws(
+  axis: ResponseAxis | null,
+  draws: readonly ExpressionInputs[],
+  evaluate: (inputs: ExpressionInputs) => number,
+): LawPoint[] {
+  return (axis ? plotGrid(axis.domain, 64) : [0]).map((x) => {
+    const heights = draws.map((inputs) => evaluateAtPoint(axis, x, inputs, evaluate));
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (const height of heights) {
+      if (height < min) min = height;
+      if (height > max) max = height;
+    }
+    return { x, value: median(heights), min, max };
+  });
+}
+
+function trajectoryRange(rows: readonly (readonly number[])[]): Range {
+  let low = Number.POSITIVE_INFINITY;
+  let high = Number.NEGATIVE_INFINITY;
+  for (const row of rows) {
+    for (const value of row) {
+      if (value < low) low = value;
+      if (value > high) high = value;
+    }
+  }
+  if (low > high) throw new PlotUnavailable("No saved state trajectory values.");
+  return [low, high];
+}
+
+interface AxisContext {
+  readonly model: DynamicalModelSpec;
+  readonly initial: ReadonlyMap<ConstructId, SpecLawPlot>;
+  readonly trajectories: ReadonlyMap<ConstructId, StateTrajectory>;
+  readonly draws: ModelDraws;
+}
+
+function inputAxis(id: ConstructId, context: AxisContext): ResponseAxis {
+  const label = humanize(context.model.constructs[id]?.name ?? id);
+  const trajectory = context.trajectories.get(id);
+  if (trajectory?.kind === "paths" && trajectory.retained) {
+    return { id, label, domain: trajectoryRange(trajectory.rows), law: null, given: [] };
+  }
+  const law = context.initial.get(id);
   if (law) {
     if (law.shape.kind === "unavailable") throw new PlotUnavailable(law.shape.reason);
     return { id, label, domain: law.shape.value.domain, law, given: [] };
   }
-  const schedule = flows.constructs.get(id);
-  if (schedule?.kind !== "draws") {
-    throw new PlotUnavailable(schedule?.reason ?? "No schedule assigned.");
+  if (trajectory?.kind === "paths") {
+    const firstDay = projectPlot(() => firstDayStateValues(id, context.draws));
+    return {
+      id,
+      label,
+      domain: trajectoryRange(trajectory.rows),
+      law: null,
+      given: firstDay.kind === "plot" ? [...new Set(firstDay.value)] : [],
+    };
   }
-  const given = flows.inputs.get(id);
-  let low = Infinity;
-  let high = -Infinity;
-  for (const row of schedule.rows) {
-    for (const value of row) {
-      low = Math.min(low, value);
-      high = Math.max(high, value);
-    }
-  }
-  return {
-    id,
-    label,
-    domain: [low, high],
-    law: null,
-    given: given?.kind === "draws" ? [...new Set(given.rows.flat())] : [],
-  };
+  throw new PlotUnavailable(trajectory?.reason ?? "No schedule assigned.");
 }
 
 function readingUnits(indicator: IndicatorSpec): string {
@@ -173,39 +223,53 @@ function readingUnits(indicator: IndicatorSpec): string {
     : "Expected reading";
 }
 
-function expectedReadingOutput(
-  indicator: IndicatorSpec,
-  draws: ModelDraws,
-  expected: (inputs: ExpressionInputs) => number,
-): FlowPlot {
-  const name = humanize(indicator.observation.name);
-  const label = `Expected reading for ${name}`;
-  const time = draws.times[0] ?? 0;
-  const at =
-    draws.timeOrigin === "relative"
-      ? `At model day ${time}. `
-      : `At ${formatModelDate(time, draws.timeOrigin)}. `;
-  const units = indicator.likelihood?.standardized ? "in standardized units" : "in recorded units";
-  const evaluated = projectPlot(() =>
-    Array.from({ length: draws.count }, (_, draw) => [
-      finiteValue(expected(draws.inputs(draw, time, indicator))),
-    ]),
+function usesRetainedInputs(
+  model: DynamicalModelSpec,
+  expressions: readonly Expression[],
+): boolean {
+  return (
+    usesRetainedLaw(model, coefficientUses(expressions)) ||
+    expressionStates(expressions).some((id) =>
+      isRetainedDistribution(model, model.constructs[id]?.distribution),
+    )
   );
-  if (evaluated.kind === "unavailable") {
-    return { kind: "unavailable", label, reason: evaluated.reason };
-  }
-  return {
-    kind: "draws",
-    label,
-    note: `${at}Expected reading at the initial state ${units}.`,
-    times: draws.times.slice(0, 1),
-    timeOrigin: draws.timeOrigin,
-    retained: draws.retained,
-    levels: null,
-    rows: evaluated.value,
-  };
 }
-function stateGlyphs(model: DynamicalModelSpec, draws: ModelDraws, flows: ModelFlowPlots) {
+
+function buildSlices(
+  context: AxisContext,
+  expressions: readonly Expression[],
+  evaluate: (inputs: ExpressionInputs) => number,
+  options: { readonly retained: boolean; readonly indicator?: IndicatorSpec },
+): ResponseSlice[] {
+  const ids = expressionStates(expressions);
+  const time0 = context.draws.times[0] ?? 0;
+  if (options.retained) {
+    const inputs = Array.from({ length: context.draws.count }, (_, i) =>
+      sweepInputs(context.draws.inputs(i, time0, options.indicator)),
+    );
+    return (ids.length > 0 ? ids : [null]).map((input) => ({
+      input,
+      plot: projectPlot(() => {
+        const axis = input === null ? null : inputAxis(input, context);
+        return { axis, points: responsePointsFromDraws(axis, inputs, evaluate) };
+      }),
+    }));
+  }
+  const variable = coefficientUses(expressions).length > 0 || ids.length > 1;
+  const reference = sweepInputs(context.draws.inputs("median", time0, options.indicator));
+  const inputs = Array.from({ length: variable ? context.draws.count : 0 }, (_, i) =>
+    sweepInputs(context.draws.inputs(i, time0, options.indicator)),
+  );
+  return (ids.length > 0 ? ids : [null]).map((input) => ({
+    input,
+    plot: projectPlot(() => {
+      const axis = input === null ? null : inputAxis(input, context);
+      return { axis, points: responsePoints(axis, reference, inputs, evaluate) };
+    }),
+  }));
+}
+
+function stateGlyphs(model: DynamicalModelSpec, draws: ModelDraws) {
   const states = new Map<string, SpecGlyph>();
   const initial = new Map<ConstructId, SpecLawPlot>();
   for (const construct of modelConstructs(model).filter((c) => c.role === "endogenous")) {
@@ -223,7 +287,8 @@ function stateGlyphs(model: DynamicalModelSpec, draws: ModelDraws, flows: ModelF
         kind: "distribution",
         law,
         uses: law.uses,
-        output: kind === "initial" ? flows.constructs.get(construct.id) : undefined,
+        output: undefined,
+        retained: law.retained,
       });
     }
   }
@@ -233,40 +298,23 @@ function stateGlyphs(model: DynamicalModelSpec, draws: ModelDraws, flows: ModelF
 
 const cache = new WeakMap<DynamicalModelSpec, SpecPlots>();
 
-/** Conditional laws and response curves for an authored model; all glyphs use the same draw identities. */
+/** Conditional laws, response curves, and state trajectories for a saved model. */
 export function modelSpecPlots(model: DynamicalModelSpec): SpecPlots {
   const cached = cache.get(model);
   if (cached) return cached;
-  const flows = modelFlowPlots(model);
   const draws = modelDraws(model);
+  const trajectories = constructTrajectories(model, draws);
   const constructs = modelConstructs(model);
-  const { states: glyphs, initial } = stateGlyphs(model, draws, flows);
+  const { states: glyphs, initial } = stateGlyphs(model, draws);
+  const context: AxisContext = { model, initial, trajectories, draws };
   const add = (glyph: SpecGlyph) => glyphs.set(glyphKey(glyph.selection), glyph);
-  const slices = (
-    expressions: readonly Expression[],
-    evaluate: (inputs: ExpressionInputs) => number,
-    indicator?: IndicatorSpec,
-  ): ResponseSlice[] => {
-    const ids = expressionStates(expressions);
-    const variable = coefficientUses(expressions).length > 0 || ids.length > 1;
-    const reference = sweepInputs(draws.inputs("median", draws.times[0] ?? 0, indicator));
-    const inputs = Array.from({ length: variable ? draws.count : 0 }, (_, i) =>
-      sweepInputs(draws.inputs(i, draws.times[0] ?? 0, indicator)),
-    );
-    return (ids.length > 0 ? ids : [null]).map((input) => ({
-      input,
-      plot: projectPlot(() => {
-        const axis = input === null ? null : inputAxis(input, model, initial, flows);
-        return { axis, points: responsePoints(axis, reference, inputs, evaluate) };
-      }),
-    }));
-  };
   const term = (
     mechanism: DynamicsMechanismSpec,
     target: ConstructId,
     owner: Extract<EntitySelection, { kind: "construct" | "edge" }>,
   ) => {
     const expressions = [mechanism.expression];
+    const retained = usesRetainedInputs(model, expressions);
     add({
       kind: "response",
       selection: { ...owner, glyph: mechanism.id },
@@ -274,14 +322,24 @@ export function modelSpecPlots(model: DynamicalModelSpec): SpecPlots {
       label: mechanismName(mechanism.id),
       units: `${humanize(model.constructs[target]?.name ?? target)} per day`,
       uses: coefficientUses(expressions),
-      output: flows.mechanisms.get(mechanism.id),
-      slices: slices(expressions, (inputs) => mechanismDrift(mechanism, inputs, target)),
+      output: mechanismOutputSamples(mechanism, target, model, draws),
+      retained,
+      slices: buildSlices(
+        context,
+        expressions,
+        (inputs) => mechanismDrift(mechanism, inputs, target),
+        { retained },
+      ),
     });
   };
   const reading = (indicator: IndicatorSpec, construct: ConstructSpec) => {
     const { observation } = indicator;
     const args = readingArguments(indicator);
     const law = readingLawPlot(indicator, model, draws, args);
+    const responseRetained =
+      usesRetainedInputs(model, args.response) ||
+      (indicator.likelihood?.law.distribution === "StudentT" &&
+        usesRetainedInputs(model, [indicator.likelihood.law.df]));
     add({
       kind: "distribution",
       selection: { kind: "indicator", id: observation.id },
@@ -289,7 +347,8 @@ export function modelSpecPlots(model: DynamicalModelSpec): SpecPlots {
       label: humanize(observation.name),
       law,
       uses: law.uses,
-      output: flows.indicators.get(observation.id),
+      output: undefined,
+      retained: law.retained,
     });
     add({
       kind: "response",
@@ -297,9 +356,13 @@ export function modelSpecPlots(model: DynamicalModelSpec): SpecPlots {
       construct: construct.id,
       label: humanize(observation.name),
       uses: coefficientUses(args.response),
-      output: expectedReadingOutput(indicator, draws, args.expected),
+      output: expectedReadingSamples(indicator, model, draws, args.expected),
+      retained: responseRetained,
       units: readingUnits(indicator),
-      slices: slices(args.response, args.expected, indicator),
+      slices: buildSlices(context, args.response, args.expected, {
+        retained: responseRetained,
+        indicator,
+      }),
     });
   };
   for (const construct of constructs) {
@@ -315,23 +378,11 @@ export function modelSpecPlots(model: DynamicalModelSpec): SpecPlots {
       term(mechanism, edge.effect.id, { kind: "edge", id: edge.id });
     }
   }
-  cache.set(model, glyphs);
-  return glyphs;
+  const result: SpecPlots = { glyphs, trajectories };
+  cache.set(model, result);
+  return result;
 }
 
-/** A fitted model may also be carried into a new edit as a retained joint law. */
-export function viewedSpecPlots(snapshot: ModelSnapshot, step: ActionId | null): SpecPlots | null {
-  const model = snapshot.dynamical_model_spec;
-  if (!model || step !== "edit_model" || snapshot.fit || snapshot.simulation) return null;
-  if (
-    presentEntries(model.constructs).some(
-      ([, c]) => c.role === "endogenous" && c.distribution !== null,
-    ) ||
-    presentEntries(model.law_layouts).some(
-      ([id]) => model.distributions[id]?.distribution === "MixtureSameFamily",
-    )
-  ) {
-    return null;
-  }
-  return modelSpecPlots(model);
+export function viewedSpecPlots(snapshot: ModelSnapshot): SpecPlots | null {
+  return snapshot.dynamical_model_spec ? modelSpecPlots(snapshot.dynamical_model_spec) : null;
 }

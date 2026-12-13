@@ -57,17 +57,15 @@ function contribution(
   };
 }
 
-/** In the compact DAG mechanisms and readings are components of their construct. */
-function localFormulas(
-  entities: ModelEntities,
-  selection: EntitySelection,
-  separateNodes: boolean,
-): Formula[] {
+/**
+ * Equations shown for one selected graph node. Endogenous constructs have separate mechanism and
+ * indicator nodes, while exogenous constructs show their indicators inline.
+ */
+function localFormulas(entities: ModelEntities, selection: EntitySelection): Formula[] {
   if (selection.kind === "indicator") {
     const indicator = entities.indicatorById.get(selection.id);
     if (!indicator) return [];
-    const split =
-      separateNodes && entities.indicatorOwnerById.get(selection.id)?.role === "endogenous";
+    const split = entities.indicatorOwnerById.get(selection.id)?.role === "endogenous";
     return [measurement(entities, indicator, split, selection.glyph === "response")];
   }
   const edge = selection.kind === "edge" ? entities.edgeById.get(selection.id) : undefined;
@@ -90,16 +88,9 @@ function localFormulas(
       equation,
     };
   });
-  if (separateNodes && effect.role === "endogenous") return coefficients;
-  const terms = [
-    ...effect.dynamics,
-    ...entities.edges
-      .filter((incoming) => incoming.effect.id === effect.id)
-      .flatMap((incoming) => incoming.mechanisms),
-  ];
+  if (effect.role === "endogenous") return coefficients;
   return [
     ...coefficients,
-    ...terms.map((m) => contribution(entities, m, effect)),
     ...effect.indicators.map((indicator) => measurement(entities, indicator, false)),
   ];
 }
@@ -121,19 +112,17 @@ export function NodeEquations({
   model,
   entities,
   selection,
-  separateNodes,
 }: {
   readonly model: DynamicalModelSpec;
   readonly entities: ModelEntities;
   readonly selection: EntitySelection;
-  readonly separateNodes: boolean;
 }) {
   const state =
     selection.kind === "construct" && !selection.glyph
       ? entities.constructById.get(selection.id)
       : undefined;
   const law = state && stateLaw(model, state);
-  const formulas = localFormulas(entities, selection, separateNodes);
+  const formulas = localFormulas(entities, selection);
   const parameters = formulaParameters(formulas);
   return (
     <Section title="Equations" wide>
@@ -148,7 +137,7 @@ export function NodeEquations({
           <span className="font-medium">{label}</span>
           <span className="text-muted-foreground"> {operator}&nbsp;</span>
           {equation ? (
-            <Phrases view={null} equation={equation} />
+            <Phrases equation={equation} />
           ) : (
             <span className="text-muted-foreground">? (no likelihood assigned)</span>
           )}

@@ -83,7 +83,6 @@ const libraryTypes = [
     name: ["QueryClient", "UseQueryResult", "QueryKey"],
   },
   { from: "package", package: "ai", name: ["UIMessage"] },
-  { from: "package", package: "elkjs", name: ["ElkNode"] },
 ];
 // Aliases of instantiated library generics, which the package form cannot match, go by name.
 const libraryAliases = ["LucideIcon", "ClassArray", "ClassDictionary"];

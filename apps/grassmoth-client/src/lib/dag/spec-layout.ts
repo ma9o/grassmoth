@@ -1,9 +1,15 @@
 import type { CausalEdgeSpec, ConstructId, ConstructSpec, MechanismId } from "@grassmoth/api-types";
 import { type EntitySelection, humanize } from "@/lib/model-asset/selection";
 import { glyphKey, type SpecGlyph, type SpecPlots } from "@/lib/model-asset/spec-plots";
-import type { DagLayoutEdge, DagLayoutNode, Point } from "@/lib/utils/dag-graph-layout";
 import type { LayeredGraphBundle } from "./build-layered-causal-graph";
-import { functionHeight, type IndicatorBox, indicatorStack, wrapLabel } from "./indicator-layout";
+import type { DagLayoutEdge, DagLayoutNode, Point } from "./geometry";
+import {
+  functionHeight,
+  type IndicatorBox,
+  type IndicatorStackStyle,
+  indicatorStack,
+  wrapLabel,
+} from "./indicator-layout";
 
 export type ResponseGlyph = Extract<SpecGlyph, { kind: "response" }>;
 export interface FunctionBox extends DagLayoutNode {
@@ -49,19 +55,25 @@ function columnsFor(
   bundle: LayeredGraphBundle,
   plots: SpecPlots,
   edges: readonly CausalEdgeSpec[],
+  indicatorStyle?: IndicatorStackStyle,
 ) {
   const entries = [...bundle.nodeMeta.values()];
   const columns: Column[] = entries.flatMap((meta) => {
     if (meta.kind !== "construct") return [];
     const functions = meta.rows.flatMap((row) => {
-      const glyph = plots.get(glyphKey({ ...row.owner, glyph: row.mechanism.id }));
+      const glyph = plots.glyphs.get(glyphKey({ ...row.owner, glyph: row.mechanism.id }));
       return glyph?.kind === "response" ? [functionSize(glyph, row.mechanism.id)] : [];
     });
     return [
       {
         state: meta.construct,
         functions,
-        indicators: indicatorStack(meta.construct, bundle.density.state.height, plots),
+        indicators: indicatorStack(
+          meta.construct,
+          bundle.density.state.height,
+          plots,
+          indicatorStyle,
+        ),
       },
     ];
   });
@@ -235,6 +247,7 @@ function unconnectedCarries(
   return [...bundle.nodeMeta.values()].flatMap(({ construct }) => {
     const placed = variables.get(construct.id);
     return placed &&
+      !placed.known &&
       construct.temporal_status === "time_varying" &&
       !links.some((link) => link.carry && link.source === construct.id)
       ? [carryLoop(construct, placed.node)]
@@ -269,8 +282,9 @@ export function specLayout(
   bundle: LayeredGraphBundle,
   plots: SpecPlots,
   edges: readonly CausalEdgeSpec[],
+  indicatorStyle?: IndicatorStackStyle,
 ) {
-  const { columns, loose } = columnsFor(bundle, plots, edges);
+  const { columns, loose } = columnsFor(bundle, plots, edges, indicatorStyle);
   const { state, chip } = bundle.density;
   const chipRows = Math.max(0, ...columns.map((c) => c.known.length), Number(loose.length > 0));
   const railTop = chipRows * (chip.height + 18) + 16;
@@ -372,7 +386,5 @@ export function specLayout(
     comparisonEdges: comparisonEdges(bundle, links),
     width: Math.max(0, x - 48),
     height: bottom,
-    edges: [],
-    isLayouting: false,
   };
 }

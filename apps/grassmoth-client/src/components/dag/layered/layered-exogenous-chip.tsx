@@ -1,13 +1,19 @@
 import { DrawsChart } from "@/components/charts/draws-chart";
-import { FlowChart } from "@/components/charts/flow-chart";
 import { linearScale, padDomain } from "@/components/charts/plot-geometry";
 import { ProfileMarks, profileDomain, profileSummary } from "@/components/charts/profile-strip";
 import { dataComparisonChart } from "@/components/charts/series-adapters";
 import type { GraphDensity } from "@/lib/dag/build-layered-causal-graph";
 import type { ConstructStatus } from "@/lib/dag/construct-statuses";
 import { DAG_COLORS } from "@/lib/dag/palette";
+import type { DataComparisonView } from "@/lib/model-asset/data-comparison";
 import { humanize } from "@/lib/model-asset/selection";
-import { type Box, ChartFrame, SimulatedDraws } from "./layered-card-strip";
+import {
+  type Box,
+  ChartFrame,
+  type PreparedRow,
+  SimulatedDraws,
+  TrajectoryDraws,
+} from "./layered-card-strip";
 import {
   activateOnKeyboard,
   assignmentLabel,
@@ -20,7 +26,88 @@ import {
 } from "./layered-graph-marks";
 import type { ConstructState, StateView } from "./layered-state-column";
 
-/** An exogenous construct's one chart, chosen as its card's strip would be. */
+function ChipComparisonChart({
+  view,
+  state,
+  dataDiff,
+  box,
+}: {
+  readonly view: StateView;
+  readonly state: ConstructState;
+  readonly dataDiff: DataComparisonView;
+  readonly box: Box;
+}) {
+  const shown = state.indicators.flatMap((indicator) => {
+    const variable = dataDiff.variables.find(
+      (item) => item.indicator_id === indicator.observation.id,
+    );
+    return variable ? [{ indicator, variable }] : [];
+  });
+  const first = shown[0];
+  if (!first) return null;
+  const select = () => view.selectIndicator(first.indicator.observation.id);
+  return (
+    <g
+      role="button"
+      tabIndex={0}
+      aria-label={`${humanize(first.indicator.observation.name)} comparison`}
+      onClick={(event) => {
+        event.stopPropagation();
+        select();
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        activateOnKeyboard(event, select);
+      }}
+    >
+      <title>{shown.map(({ indicator }) => humanize(indicator.observation.name)).join(", ")}</title>
+      <ChartFrame box={box}>
+        <DrawsChart
+          {...dataComparisonChart(first.variable)}
+          height={box.height}
+          resolution={view.zoom}
+          compact
+        />
+      </ChartFrame>
+    </g>
+  );
+}
+
+function ChipPreparedChart({
+  prepared,
+  box,
+}: {
+  readonly prepared: readonly PreparedRow[];
+  readonly box: Box;
+}) {
+  const first = prepared[0];
+  if (!first) return null;
+  const domain = profileDomain(first.profile, []);
+  return (
+    <g role="img" aria-label={humanize(first.indicator.observation.name)}>
+      <title>
+        {prepared
+          .map(
+            ({ indicator, profile }) =>
+              `${humanize(indicator.observation.name)} · ${profileSummary(profile)}`,
+          )
+          .join("\n")}
+      </title>
+      <rect x={box.x} y={box.top} width={box.width} height={box.height} fill="transparent" />
+      {domain && (
+        <ProfileMarks
+          profile={first.profile}
+          values={[]}
+          x={linearScale(padDomain(domain, 0.02), [box.x, box.x + box.width])}
+          top={box.top}
+          height={box.height}
+        />
+      )}
+    </g>
+  );
+}
+
+/** An exogenous construct's one chart: compared data, simulated draws, prepared profile or schedule. */
 function ChipChart({
   view,
   state,
@@ -32,46 +119,15 @@ function ChipChart({
 }) {
   const { zoom, dataDiff, simulationPaths } = view;
   const { construct, indicators, prepared } = state;
-  const series = simulationPaths?.states[construct.id];
-  const statePlot = view.flows?.constructs.get(construct.id);
-  if (dataDiff) {
-    const shown = indicators.flatMap((indicator) => {
-      const variable = dataDiff.variables.find(
-        (item) => item.indicator_id === indicator.observation.id,
-      );
-      return variable ? [{ indicator, variable }] : [];
-    });
-    const first = shown[0];
-    if (!first) return null;
-    const select = () => view.selectIndicator(first.indicator.observation.id);
-    return (
-      <g
-        role="button"
-        tabIndex={0}
-        aria-label={`${humanize(first.indicator.observation.name)} comparison`}
-        onClick={(event) => {
-          event.stopPropagation();
-          select();
-        }}
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          activateOnKeyboard(event, select);
-        }}
-      >
-        <title>
-          {shown.map(({ indicator }) => humanize(indicator.observation.name)).join(", ")}
-        </title>
-        <ChartFrame box={box}>
-          <DrawsChart
-            {...dataComparisonChart(first.variable)}
-            height={box.height}
-            resolution={zoom}
-            compact
-          />
-        </ChartFrame>
-      </g>
-    );
+  if (
+    dataDiff &&
+    indicators.some((indicator) =>
+      dataDiff.variables.some((item) => item.indicator_id === indicator.observation.id),
+    )
+  ) {
+    return <ChipComparisonChart view={view} state={state} dataDiff={dataDiff} box={box} />;
   }
+  const series = simulationPaths?.states[construct.id];
   if (series) {
     return (
       <SimulatedDraws
@@ -83,37 +139,22 @@ function ChipChart({
       />
     );
   }
-  const first = prepared[0];
-  if (first) {
-    const domain = profileDomain(first.profile, []);
+  if (prepared.length > 0) return <ChipPreparedChart prepared={prepared} box={box} />;
+  const trajectory = view.spec?.plots.trajectories.get(construct.id);
+  if (trajectory?.kind === "paths") {
     return (
-      <g role="img" aria-label={humanize(first.indicator.observation.name)}>
-        <title>
-          {prepared
-            .map(
-              ({ indicator, profile }) =>
-                `${humanize(indicator.observation.name)} · ${profileSummary(profile)}`,
-            )
-            .join("\n")}
-        </title>
-        <rect x={box.x} y={box.top} width={box.width} height={box.height} fill="transparent" />
-        {domain && (
-          <ProfileMarks
-            profile={first.profile}
-            values={[]}
-            x={linearScale(padDomain(domain, 0.02), [box.x, box.x + box.width])}
-            top={box.top}
-            height={box.height}
-          />
-        )}
-      </g>
+      <ChartFrame box={box}>
+        <TrajectoryDraws trajectory={trajectory} height={box.height} zoom={zoom} />
+      </ChartFrame>
     );
   }
-  return statePlot ? (
-    <ChartFrame box={box}>
-      <FlowChart plot={statePlot} height={box.height} compact resolution={zoom} />
-    </ChartFrame>
-  ) : null;
+  return null;
+}
+
+function chipOpacity(dimmed: boolean, receded: boolean, selected: boolean): number {
+  if (dimmed) return 0.18;
+  if (receded && !selected) return 0.45;
+  return 1;
 }
 
 /** An exogenous construct as a chip: its name and its path on one line. */
@@ -126,6 +167,7 @@ export function ExogenousChip({
   timeOrigin,
   selected,
   dimmed,
+  receded = false,
   onSelect,
 }: {
   readonly density: GraphDensity;
@@ -136,13 +178,13 @@ export function ExogenousChip({
   readonly timeOrigin: string | null;
   readonly selected: boolean;
   readonly dimmed: boolean;
+  readonly receded?: boolean;
   readonly onSelect: () => void;
 }) {
   const { construct, assignments } = state;
-  const rich = density.key === "rich";
   const { width: chipWidth, height: chipHeight } = density.chip;
-  const size = rich ? 10.5 : 9.5;
-  const chart = rich ? 72 : 56;
+  const size = 10.5;
+  const chart = 72;
   const chartX = chipWidth - 9 - (failures.length > 0 ? 15 : 0) - chart;
   const badge = assignments.length > 0 ? String(assignments.length) : null;
   const labelEnd = (badge ? chartX - 6 - pillWidth(badge, CHIP_PILL_WIDTH) : chartX) - 6;
@@ -153,7 +195,7 @@ export function ExogenousChip({
   const accent = badge ? DAG_COLORS.intervention : (statusAccent(status) ?? "var(--border)");
   return (
     <g
-      opacity={dimmed ? 0.18 : 1}
+      opacity={chipOpacity(dimmed, receded, selected)}
       role="button"
       aria-pressed={selected}
       aria-label={humanize(construct.name)}

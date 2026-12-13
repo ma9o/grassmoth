@@ -1,4 +1,4 @@
-import type { Point } from "@/lib/utils/dag-graph-layout";
+import type { Point } from "./geometry";
 
 const unit = (from: Point, to: Point): Point => {
   const dx = to.x - from.x;
@@ -9,7 +9,7 @@ const unit = (from: Point, to: Point): Point => {
 };
 
 /**
- * Follow ELK's routed polyline, softening each right-angle corner into a small
+ * Follow a routed polyline, softening each right-angle corner into a small
  * quadratic fillet. `points` is `[start, ...bends, end]` from the layout.
  * Returns an SVG path `d` string (empty when there are fewer than two points).
  */

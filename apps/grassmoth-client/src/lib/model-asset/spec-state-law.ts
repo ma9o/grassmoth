@@ -13,6 +13,7 @@ import {
   scalarValue,
 } from "./expression-evaluation";
 import { durationDays, type ModelDraws } from "./model-draws";
+import { median, usesRetainedLaw } from "./spec-trajectories";
 
 export type Range = readonly [number, number];
 
@@ -55,6 +56,7 @@ export interface SpecLawPlot {
   readonly label: string;
   readonly family: string;
   readonly uses: readonly CoefficientUse[];
+  readonly retained: boolean;
   readonly shape: PlotResult<StateShape>;
 }
 
@@ -114,8 +116,74 @@ function stateShape(reference: Bell, samples: readonly Bell[]): StateShape {
   };
 }
 
+function rangeOf(values: readonly number[]): Range {
+  let low = Number.POSITIVE_INFINITY;
+  let high = Number.NEGATIVE_INFINITY;
+  for (const value of values) {
+    if (value < low) low = value;
+    if (value > high) high = value;
+  }
+  return [low, high];
+}
+
+function stateShapeFromSamples(samples: readonly Bell[]): StateShape {
+  if (samples.length === 0) throw new PlotUnavailable("No display draws for the state law.");
+  let low = Number.POSITIVE_INFINITY;
+  let high = Number.NEGATIVE_INFINITY;
+  for (const sample of samples) {
+    const [start, end] = bellRange(sample);
+    if (start < low) low = start;
+    if (end > high) high = end;
+  }
+  const domain: Range = [low, high];
+  const atoms = samples.filter((bell) => bell.scale === 0).map((bell) => bell.loc);
+  const continuous = samples.filter((bell) => bell.scale > 0);
+  let xs: readonly number[] = [];
+  if (continuous.length > 0) {
+    const locs = continuous.map((bell) => bell.loc);
+    const medianLoc = median(locs);
+    const dfs = continuous.map((bell) => bell.df).filter((value) => value !== null);
+    const medianRange = bellRange({
+      loc: medianLoc,
+      scale: median(continuous.map((bell) => bell.scale)),
+      df: dfs.length > 0 ? median(dfs) : null,
+    });
+    const extra = continuous.length <= 32 ? locs : [];
+    xs = [
+      ...new Set([...plotGrid(domain, 96), ...plotGrid(medianRange, 64), medianLoc, ...extra]),
+    ].toSorted((a, b) => a - b);
+  }
+  return {
+    domain,
+    curve: xs.map((x) => {
+      const heights = continuous.map((bell) => heightAt(bell, x));
+      const [min, max] = rangeOf(heights);
+      return { x, value: median(heights), min, max };
+    }),
+    atoms: atoms.length > 0 ? rangeOf(atoms) : null,
+    referenceAtom: atoms.length > 0 && continuous.length === 0 ? median(atoms) : null,
+  };
+}
+
 const operandLabel = (operand: CoefficientExpression | undefined, symbol: string) =>
   typeof operand?.value === "number" ? formatSignificant(operand.value) : symbol;
+
+function stateLawFamily(params: {
+  readonly initial: boolean;
+  readonly student: boolean;
+  readonly stepScale: number;
+  readonly mean: CoefficientExpression | undefined;
+  readonly scale: CoefficientExpression | undefined;
+  readonly df: CoefficientExpression | undefined;
+}): string {
+  const { initial, student, stepScale, mean, scale, df } = params;
+  if (scale?.value === 0) return `Delta(${initial ? operandLabel(mean, "μ") : "0"})`;
+  const widthLabel =
+    typeof scale?.value === "number" ? formatSignificant(scale.value * stepScale) : "σ";
+  const args = [initial ? operandLabel(mean, "μ") : "0", widthLabel];
+  if (student) args.unshift(operandLabel(df, "ν"));
+  return `${student ? "StudentT" : "Normal"}(${args.join(", ")})`;
+}
 
 export function stateLawPlot(
   construct: ConstructSpec,
@@ -133,25 +201,20 @@ export function stateLawPlot(
     ? construct.coefficients.find((c) => c.role === "process_degrees_of_freedom")
     : undefined;
   const uses = coefficientUses([mean, scale, df].filter((c) => c !== undefined));
+  const retained = usesRetainedLaw(model, uses);
   const step = model.time.step;
   const stepScale = initial ? 1 : Math.sqrt(durationDays(step));
-  const exact = scale?.value === 0;
-  const widthLabel =
-    typeof scale?.value === "number" ? formatSignificant(scale.value * stepScale) : "σ";
-  const args = [initial ? operandLabel(mean, "μ") : "0", widthLabel];
-  if (student) args.unshift(operandLabel(df, "ν"));
-  const family = exact
-    ? `Delta(${initial ? operandLabel(mean, "μ") : "0"})`
-    : `${student ? "StudentT" : "Normal"}(${args.join(", ")})`;
+  const family = stateLawFamily({ initial, student, stepScale, mean, scale, df });
   return {
     label: initial ? "Initial law" : `Step noise · ${step}`,
     family,
     uses,
+    retained,
     shape: projectPlot(() => {
       if (!scale || (initial && !mean) || (student && !df)) {
         throw new PlotUnavailable("Incomplete state law.");
       }
-      const bell = (draw: number | "median") => {
+      const bell = (draw: number | "median"): Bell => {
         const inputs = draws.inputs(draw, draws.times[0] ?? 0);
         const read = (operand: CoefficientExpression) =>
           finiteValue(scalarValue(evaluateExpression(operand, inputs)));
@@ -162,6 +225,9 @@ export function stateLawPlot(
         }
         return { loc: mean ? read(mean) : 0, scale: width, df: degrees };
       };
+      if (retained) {
+        return stateShapeFromSamples(Array.from({ length: draws.count }, (_, i) => bell(i)));
+      }
       return stateShape(
         bell("median"),
         Array.from({ length: uses.length > 0 ? draws.count : 0 }, (_, i) => bell(i)),

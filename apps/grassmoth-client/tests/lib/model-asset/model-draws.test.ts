@@ -2,6 +2,7 @@ import type {
   ConstructId,
   DynamicalModelSpec,
   Expression,
+  ObservationLawSpec,
   ParameterId,
 } from "@grassmoth/api-types";
 import { dump } from "npyjs";
@@ -10,10 +11,12 @@ import { decay, modelFixture, outcome } from "@/lib/__fixtures__/model";
 import {
   type ExpressionInputs,
   evaluateExpression,
+  finiteValue,
+  PlotUnavailable,
   potentialDrift,
+  scalarValue,
 } from "@/lib/model-asset/expression-evaluation";
-import { type FlowPlot, modelFlowPlots } from "@/lib/model-asset/flow-plots";
-import { measurementDraw } from "@/lib/model-asset/measurement-draws";
+import { conditionalReading } from "@/lib/model-asset/measurement-draws";
 import { modelDraws } from "@/lib/model-asset/model-draws";
 
 const x = outcome.id;
@@ -34,6 +37,11 @@ const binary = (
   left: Expression,
   right: Expression,
 ): Expression => ({ kind: "binary", operator, left, right });
+const driftExpression = binary("multiply", parameter, state);
+const readingLaw: ObservationLawSpec = {
+  distribution: "Delta",
+  v: binary("add", binary("multiply", literal(2), state), parameter),
+};
 
 function authoredModel(): DynamicalModelSpec {
   const definition = modelFixture.constructs[x];
@@ -43,9 +51,7 @@ function authoredModel(): DynamicalModelSpec {
     constructs: {
       [x]: {
         ...definition,
-        dynamics: {
-          [mechanism]: { kind: "drift", expression: binary("multiply", parameter, state) },
-        },
+        dynamics: { [mechanism]: { kind: "drift", expression: driftExpression } },
         coefficients: [
           { kind: "coefficient", role: "initial_mean", value: theta, construct_ids: [] },
           { kind: "coefficient", role: "initial_scale", value: 0, construct_ids: [] },
@@ -60,13 +66,7 @@ function authoredModel(): DynamicalModelSpec {
               observation_window: null,
             },
             construct_polarity: "positive",
-            likelihood: {
-              law: {
-                distribution: "Delta",
-                v: binary("add", binary("multiply", literal(2), state), parameter),
-              },
-              standardized: false,
-            },
+            likelihood: { law: readingLaw, standardized: false },
           },
         },
       },
@@ -78,7 +78,7 @@ function authoredModel(): DynamicalModelSpec {
         distribution: law,
         transform: { kind: "identity" },
         reasoning: {
-          text: "A Normal law centered at two gives the synthetic flow visible parameter uncertainty.",
+          text: "A Normal law centered at two gives the synthetic draws visible parameter uncertainty.",
           reference_urls: [],
         },
       },
@@ -86,11 +86,6 @@ function authoredModel(): DynamicalModelSpec {
     distributions: { [law]: { distribution: "Normal", params: { loc: 2, scale: 0.4 } } },
     law_layouts: {},
   };
-}
-
-function values(plot: FlowPlot | undefined): readonly (readonly number[])[] {
-  if (plot?.kind !== "draws") throw new Error(plot?.reason ?? "Missing plot");
-  return plot.rows;
 }
 
 function array(flat: readonly number[], shape: readonly number[]) {
@@ -134,99 +129,55 @@ function retainedModel(): DynamicalModelSpec {
   };
 }
 
-describe("local distributions at model seams", () => {
+describe("model draws", () => {
   it("uses the same prior draw through the initial state, nonlinear mechanism, and reading", () => {
     const model = authoredModel();
     const before = structuredClone(model);
-    const plots = modelFlowPlots(model);
-    const states = values(plots.constructs.get(x));
-    const outputs = values(plots.intrinsic.get(x));
-    const readings = values(plots.indicators.get(indicator));
-    expect(states).toHaveLength(256);
-    for (const [draw, [value]] of states.entries()) {
-      if (value === undefined) throw new Error("Missing test state.");
-      expect(outputs[draw]).toEqual([value ** 2]);
-      expect(readings[draw]?.[0]).toBeCloseTo(3 * value, 12);
-    }
-    expect(modelFlowPlots(structuredClone(model))).toEqual(plots);
+    const draws = modelDraws(model);
+    expect(draws.count).toBe(256);
+    expect(draws.retained).toBe(false);
+    const states = Array.from({ length: draws.count }, (_, draw) => {
+      const sample = draws.inputs(draw, 0);
+      const value = sample.state(x);
+      expect(evaluateExpression(driftExpression, sample)).toBe(value ** 2);
+      expect(conditionalReading(readingLaw, sample).mean()).toBeCloseTo(3 * value, 12);
+      return value;
+    });
+    const repeated = modelDraws(structuredClone(model));
+    expect(
+      Array.from({ length: repeated.count }, (_, draw) => repeated.inputs(draw, 0).state(x)),
+    ).toEqual(states);
     expect(model).toEqual(before);
   });
 
-  it("preserves every retained joint row and its trajectory coordinates, without marginal recombination", () => {
-    const plots = modelFlowPlots(retainedModel());
-    expect(values(plots.constructs.get(x))).toEqual([
+  it("preserves every retained joint row and its trajectory coordinates without marginal recombination", () => {
+    const draws = modelDraws(retainedModel());
+    expect(draws.count).toBe(3);
+    expect(draws.retained).toBe(true);
+    expect(draws.times).toEqual([0, 1]);
+    expect(
+      Array.from({ length: draws.count }, (_, draw) =>
+        draws.times.map((time) => draws.inputs(draw, time).state(x)),
+      ),
+    ).toEqual([
       [2, 4],
       [3, 6],
       [6, 12],
     ]);
-    expect(values(plots.intrinsic.get(x))).toEqual([
+    expect(
+      Array.from({ length: draws.count }, (_, draw) =>
+        draws.times.map((time) => evaluateExpression(driftExpression, draws.inputs(draw, time))),
+      ),
+    ).toEqual([
       [6, 12],
       [6, 12],
       [6, 12],
     ]);
-    expect(values(plots.indicators.get(indicator))).toEqual([[7], [8], [13]]);
-  });
-
-  it("draws a known input's authored path as held steps, while its readers stay at the first day", () => {
-    const model = authoredModel();
-    const definition = model.constructs[x];
-    if (!definition) throw new Error("Missing test construct.");
-    const input: ConstructId = "construct:00000000000000000008";
-    const path = "distribution:00000000000000000008" as const;
-    const edge = "edge:00000000000000000008" as const;
-    const plots = modelFlowPlots({
-      ...model,
-      constructs: {
-        ...model.constructs,
-        [input]: {
-          ...definition,
-          name: "input",
-          role: "exogenous",
-          dynamics: {},
-          coefficients: [],
-          indicators: {},
-          distribution: path,
-        },
-      },
-      edges: {
-        [edge]: {
-          cause: input,
-          effect: x,
-          mechanisms: {
-            "mechanism:00000000000000000008": {
-              kind: "drift",
-              expression: binary("multiply", literal(2), { kind: "state", construct_id: input }),
-            },
-          },
-          reasoning: { text: "The input drives the state.", reference_urls: [] },
-        },
-      },
-      distributions: {
-        ...model.distributions,
-        [path]: { distribution: "Delta", params: { v: { array: [48, 40, 45] }, event_dim: 1 } },
-      },
-      law_layouts: {
-        [path]: {
-          parameters: [],
-          constructs: [input],
-          time_points: [0, 1, 1.5],
-          time_origin: "2026-01-01T00:00:00Z",
-          labels: {},
-        },
-      },
-    });
-    // Each step repeats its day, and the last value runs to the end of the two-day model window.
-    expect(plots.constructs.get(input)).toMatchObject({
-      times: [0, 1, 1, 1.5, 1.5, 2],
-      rows: [[48, 48, 40, 40, 45, 45]],
-      retained: false,
-    });
-    const distinct = (plot: FlowPlot | undefined) => [
-      ...new Set(values(plot).map((row) => row.join(","))),
-    ];
-    expect(distinct(plots.inputs.get(input))).toEqual(["48"]);
-    expect(distinct(plots.edges.get(edge))).toEqual(["96"]);
-    expect(values(plots.constructs.get(x)).every((row) => row.length === 1)).toBe(true);
+    expect(
+      Array.from({ length: draws.count }, (_, draw) =>
+        conditionalReading(readingLaw, draws.inputs(draw, 0)).mean(),
+      ),
+    ).toEqual([7, 8, 13]);
   });
 
   it("applies authored interval transforms, while conditioned laws remain on their native scale", () => {
@@ -281,42 +232,38 @@ describe("local distributions at model seams", () => {
     });
     const difference =
       Array.from({ length: draws.count }, (_, draw) => {
-        const inputs = draws.inputs(draw, 0);
-        return (inputs.state(x) - inputs.state(second)) ** 2;
+        const sample = draws.inputs(draw, 0);
+        return (sample.state(x) - sample.state(second)) ** 2;
       }).reduce((sum, value) => sum + value, 0) / draws.count;
     expect(difference).toBeGreaterThan(0.25);
     expect(difference).toBeLessThan(0.65); // Independent marginals would give variance 2.
   });
 
-  it("keeps missing or undefined outputs explicit instead of substituting coefficient PDFs", () => {
+  it("keeps missing initial laws and undefined outputs explicit", () => {
     const model = authoredModel();
     const definition = model.constructs[x];
     if (!definition) throw new Error("Missing test construct.");
-    const missing = modelFlowPlots({
+    const missing = modelDraws({
       ...model,
       constructs: { [x]: { ...definition, coefficients: [] } },
     });
-    expect(missing.intrinsic.get(x)).toMatchObject({ kind: "unavailable" });
-    const undefinedOutput = modelFlowPlots({
-      ...model,
-      constructs: {
-        [x]: {
-          ...definition,
-          dynamics: {
-            [mechanism]: { kind: "drift", expression: binary("divide", literal(1), literal(0)) },
-          },
-        },
-      },
-    });
-    const undefinedPlot = undefinedOutput.intrinsic.get(x);
-    expect(undefinedPlot?.kind).toBe("unavailable");
-    if (undefinedPlot?.kind !== "unavailable") throw new Error("Expected an unavailable plot.");
-    expect(undefinedPlot.reason).toContain("undefined");
+    expect(() => missing.inputs(0, 0).state(x)).toThrow(PlotUnavailable);
+    expect(() =>
+      finiteValue(
+        scalarValue(
+          evaluateExpression(binary("divide", literal(1), literal(0)), {
+            state: () => 0,
+            parameter: () => 0,
+          }),
+        ),
+      ),
+    ).toThrow(/undefined/u);
   });
 });
 
 describe("saved expression and observation semantics", () => {
   const inputs: ExpressionInputs = { state: () => 2, parameter: () => 3 };
+
   it("evaluates nonlinear expressions and differentiates a potential into drift", () => {
     const potential = binary(
       "divide",
@@ -332,15 +279,17 @@ describe("saved expression and observation semantics", () => {
 
   it("includes observation noise and the law's link and parameterization", () => {
     const normal = { distribution: "Normal", loc: state, scale: literal(3) } as const;
-    expect(measurementDraw(normal, inputs, 0.975)).toBeCloseTo(2 + 3 * 1.9599639845, 6);
+    expect(conditionalReading(normal, inputs).quantile(0.975)).toBeCloseTo(2 + 3 * 1.9599639845, 6);
     const gamma = { distribution: "Gamma", concentration: literal(1), rate: literal(2) } as const;
-    expect(measurementDraw(gamma, inputs, 0.5)).toBeCloseTo(Math.log(2) / 2, 6);
+    expect(conditionalReading(gamma, inputs).quantile(0.5)).toBeCloseTo(Math.log(2) / 2, 6);
     const bernoulli = {
       distribution: "BernoulliLogits",
       logits: { kind: "call", function: "exp", arguments: [state] },
     } as const;
-    expect(measurementDraw(bernoulli, inputs, 0.5)).toBe(1);
-    expect(measurementDraw({ distribution: "Poisson", rate: literal(0) }, inputs, 0.9)).toBe(0);
+    expect(conditionalReading(bernoulli, inputs).quantile(0.5)).toBe(1);
+    expect(
+      conditionalReading({ distribution: "Poisson", rate: literal(0) }, inputs).quantile(0.9),
+    ).toBe(0);
   });
 
   it("keeps ordered cutpoint gaps and categorical contrasts in their declared order", () => {
@@ -370,15 +319,14 @@ describe("saved expression and observation semantics", () => {
   });
 
   it("draws count laws without overflowing their probability mass functions", () => {
-    expect(measurementDraw({ distribution: "Poisson", rate: literal(1000) }, inputs, 0.5)).toBe(
-      1000,
-    );
     expect(
-      measurementDraw(
+      conditionalReading({ distribution: "Poisson", rate: literal(1000) }, inputs).quantile(0.5),
+    ).toBe(1000);
+    expect(
+      conditionalReading(
         { distribution: "NegativeBinomial2", mean: literal(4), concentration: literal(1) },
         inputs,
-        0.99,
-      ),
+      ).quantile(0.99),
     ).toBe(20);
   });
 });

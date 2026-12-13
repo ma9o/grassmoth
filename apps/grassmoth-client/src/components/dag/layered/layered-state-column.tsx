@@ -1,34 +1,21 @@
 import type { ConstructSpec, IndicatorSpec, StateAssignment } from "@grassmoth/api-types";
-import { DrawsChart } from "@/components/charts/draws-chart";
-import { FlowChart } from "@/components/charts/flow-chart";
-import { dataComparisonChart, pathLayers } from "@/components/charts/series-adapters";
-import { DAG_COLORS } from "@/lib/dag/palette";
 import type { DataComparisonView } from "@/lib/model-asset/data-comparison";
-import type { ModelFlowPlots } from "@/lib/model-asset/flow-plots";
 import type { SimulationPathsView } from "@/lib/model-asset/result-values";
-import { humanize } from "@/lib/model-asset/selection";
 import {
   type CardMarker,
   ChartFrame,
-  DataStrip,
   type PreparedRow,
-  rowTop,
   SimulatedDraws,
-  STRIP_ROWS,
   type StateGeometry,
-  StripOverflow,
-  StripRow,
+  TrajectoryDraws,
 } from "./layered-card-strip";
-import { graphButton, plotTitle, truncate } from "./layered-graph-marks";
 import { type SpecView, StateLawStrip } from "./layered-spec-glyphs";
 
 /** What every card and chip shows of the viewed state. */
 export interface StateView {
   readonly geometry: StateGeometry;
-  readonly editing: boolean;
   readonly spec: SpecView | null;
   readonly zoom: number;
-  readonly flows: ModelFlowPlots | null;
   readonly simulationPaths: SimulationPathsView | null;
   readonly dataDiff: DataComparisonView | null;
   readonly selectIndicator: (id: IndicatorSpec["observation"]["id"]) => void;
@@ -43,86 +30,17 @@ export interface ConstructState {
   readonly markers: readonly CardMarker[];
 }
 
-/** An indicator's data against the compared data; a failed check marks its value. */
-function ComparisonRow({
+/** The construct's own output: simulated draws, saved state trajectories, or state laws. */
+export function StateColumn({
   view,
-  dataDiff,
-  indicator,
-  index,
+  state,
 }: {
   readonly view: StateView;
-  readonly dataDiff: DataComparisonView;
-  readonly indicator: IndicatorSpec;
-  readonly index: number;
+  readonly state: ConstructState;
 }) {
-  const { geometry } = view;
-  const variable = dataDiff.variables.find(
-    (item) => item.indicator_id === indicator.observation.id,
-  );
-  const evaluation = variable?.predictive?.evaluation ?? null;
-  const failures = (evaluation && !("kind" in evaluation) ? evaluation.findings : []).filter(
-    (finding) => finding.kind !== "evaluated" || finding.outcome !== "passed",
-  );
-  const select = () => view.selectIndicator(indicator.observation.id);
-  return (
-    <g {...graphButton(select)} aria-label={`${humanize(indicator.observation.name)} comparison`}>
-      <StripRow
-        geometry={geometry}
-        index={index}
-        title={
-          failures
-            .map((finding) =>
-              finding.kind === "evaluated" ? finding.evidence.note : finding.detail,
-            )
-            .join("; ") || humanize(indicator.observation.name)
-        }
-        label={humanize(indicator.observation.name)}
-        value={failures.length > 0 ? "⚠" : ""}
-        valueTone="var(--warning-foreground)"
-      >
-        {variable && (
-          <foreignObject
-            x={geometry.strip.x + geometry.row.plot}
-            y={rowTop(geometry, index)}
-            width={geometry.strip.width - geometry.row.plot}
-            height={geometry.row.height - 2}
-            pointerEvents="none"
-          >
-            <DrawsChart
-              {...dataComparisonChart(variable)}
-              height={geometry.row.height - 2}
-              resolution={view.zoom}
-              compact
-            />
-          </foreignObject>
-        )}
-      </StripRow>
-    </g>
-  );
-}
-
-/** The construct's chart strip: its compared data, simulated draws, prepared data or laws. */
-function StateStrip({ view, state }: { readonly view: StateView; readonly state: ConstructState }) {
-  const { geometry, zoom, dataDiff, simulationPaths } = view;
-  const { construct, indicators, prepared } = state;
+  const { geometry, zoom, simulationPaths, spec } = view;
+  const { construct } = state;
   const series = simulationPaths?.states[construct.id];
-  const statePlot = view.flows?.constructs.get(construct.id);
-  if (dataDiff) {
-    return (
-      <>
-        {indicators.slice(0, STRIP_ROWS).map((indicator, index) => (
-          <ComparisonRow
-            key={indicator.observation.id}
-            view={view}
-            dataDiff={dataDiff}
-            indicator={indicator}
-            index={index}
-          />
-        ))}
-        <StripOverflow geometry={geometry} hidden={indicators.length - STRIP_ROWS} />
-      </>
-    );
-  }
   if (series) {
     return (
       <SimulatedDraws
@@ -134,119 +52,14 @@ function StateStrip({ view, state }: { readonly view: StateView; readonly state:
       />
     );
   }
-  if (view.spec) return <StateLawStrip spec={view.spec} id={construct.id} box={geometry.strip} />;
-  if (prepared.length > 0) return <DataStrip geometry={geometry} rows={prepared} />;
-  return (
-    <ChartFrame box={geometry.strip}>
-      {statePlot && (
-        <FlowChart plot={statePlot} height={geometry.strip.height} compact resolution={zoom} />
-      )}
-    </ChartFrame>
-  );
-}
-
-/** What an indicator row shows: its saved simulation readings, else its reading law. */
-function readingView(view: StateView, indicator: IndicatorSpec) {
-  const id = indicator.observation.id;
-  const height = view.geometry.indicator.height - 3;
-  const paths = view.simulationPaths;
-  const readings = paths?.indicators[id];
-  if (readings) {
-    return {
-      title: `${humanize(readings.label)}: saved simulation readings`,
-      chart: (
-        <DrawsChart
-          compact
-          height={height}
-          resolution={view.zoom}
-          times={paths.times}
-          timeOrigin={paths.time_origin}
-          layers={pathLayers(readings, "both", true)}
-          levels={readings.levels}
-          label={`${humanize(readings.label)}: saved readings`}
-        />
-      ),
-    };
+  const trajectory = spec?.plots.trajectories.get(construct.id);
+  if (trajectory?.kind === "paths") {
+    return (
+      <ChartFrame box={geometry.strip}>
+        <TrajectoryDraws trajectory={trajectory} height={geometry.strip.height} zoom={zoom} />
+      </ChartFrame>
+    );
   }
-  const plot = view.flows?.indicators.get(id);
-  if (plot) {
-    return {
-      title: plotTitle(plot),
-      chart: <FlowChart plot={plot} height={height} compact resolution={view.zoom} />,
-    };
-  }
-  return { title: indicator.observation.name, chart: null };
-}
-
-/** One of the indicator rows under the construct's chart strip. */
-function ReadingRow({
-  view,
-  indicator,
-  index,
-}: {
-  readonly view: StateView;
-  readonly indicator: IndicatorSpec;
-  readonly index: number;
-}) {
-  const { geometry } = view;
-  const reading = readingView(view, indicator);
-  const select = () => view.selectIndicator(indicator.observation.id);
-  const top = geometry.indicator.top + index * geometry.indicator.height;
-  return (
-    <g
-      {...graphButton(view.editing ? null : select)}
-      aria-label={`${humanize(indicator.observation.name)} reading law`}
-    >
-      <title>{reading.title}</title>
-      <text
-        x={geometry.strip.x}
-        y={top + Math.round(geometry.indicator.height * 0.52)}
-        fontSize={7}
-        fill={DAG_COLORS.slate}
-      >
-        {truncate(humanize(indicator.observation.name), geometry.indicator.length)}
-      </text>
-      <foreignObject
-        x={geometry.indicator.chart}
-        y={top}
-        width={geometry.width - geometry.strip.x - geometry.indicator.chart}
-        height={geometry.indicator.height - 3}
-        pointerEvents="none"
-      >
-        {reading.chart}
-      </foreignObject>
-    </g>
-  );
-}
-
-/** The construct's own column: its prepared data, simulated draws or laws, then its readings. */
-export function StateColumn({
-  view,
-  state,
-}: {
-  readonly view: StateView;
-  readonly state: ConstructState;
-}) {
-  if (view.spec) return <StateStrip view={view} state={state} />;
-  const { indicators, prepared } = state;
-  return (
-    <>
-      <StateStrip view={view} state={state} />
-      {!view.dataDiff &&
-        prepared.length === 0 &&
-        indicators
-          .slice(0, 2)
-          .map((indicator, index) => (
-            <ReadingRow
-              key={indicator.observation.id}
-              view={view}
-              indicator={indicator}
-              index={index}
-            />
-          ))}
-      {!view.dataDiff && prepared.length === 0 && (
-        <StripOverflow geometry={view.geometry} hidden={indicators.length - 2} />
-      )}
-    </>
-  );
+  if (spec) return <StateLawStrip spec={spec} id={construct.id} box={geometry.strip} />;
+  return null;
 }

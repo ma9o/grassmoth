@@ -4,7 +4,8 @@ import { CHART_COLORS, cssColor } from "./chart-tokens";
 import { linearScale } from "./plot-geometry";
 
 type Coordinate = (value: number) => number;
-const ink = cssColor(CHART_COLORS.prior);
+const inkColor = (retained: boolean) =>
+  cssColor(retained ? CHART_COLORS.posterior : CHART_COLORS.prior);
 function curve<T extends LawPoint>(x: Coordinate, y: Coordinate, value: (p: T) => number) {
   return line<T>()
     .x((p) => x(p.x))
@@ -27,11 +28,14 @@ export function LawMarks({
   shape,
   x,
   height,
+  retained = false,
 }: {
   readonly shape: StateShape;
   readonly x: Coordinate;
   readonly height: number;
+  readonly retained?: boolean;
 }) {
+  const ink = inkColor(retained);
   const y = linearScale([0, 1], [height, 1]);
   const points = shape.curve;
   if (shape.binWidth !== undefined) {
@@ -131,14 +135,17 @@ export function ResponseMarks({
   x,
   y,
   single,
+  retained = false,
 }: {
   readonly points: readonly LawPoint[];
   readonly x: Coordinate;
   readonly y: Coordinate;
   readonly single: boolean;
+  readonly retained?: boolean;
 }) {
   const first = points[0];
   if (!first) return null;
+  const ink = inkColor(retained);
   if (single) {
     return (
       <g>

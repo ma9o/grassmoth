@@ -2,7 +2,6 @@ import type { StateAssignment } from "@grassmoth/api-types";
 import type { KeyboardEvent, MouseEvent } from "react";
 import type { ConstructStatus } from "@/lib/dag/construct-statuses";
 import { BLOCKING, LATENT } from "@/lib/dag/palette";
-import type { FlowPlot } from "@/lib/model-asset/flow-plots";
 import { formatModelDate } from "@/lib/utils/format";
 
 export function truncate(value: string, length: number): string {
@@ -42,11 +41,6 @@ export function statusAccent(status: ConstructStatus | undefined): string | unde
 
 export function assignmentLabel(event: StateAssignment, timeOrigin: string): string {
   return `${formatModelDate(event.time, timeOrigin)} (day ${event.time}): set to ${event.value}`;
-}
-
-/** A law chart's label with its note, or with the reason it has no draws. */
-export function plotTitle(plot: FlowPlot): string {
-  return `${plot.label}: ${plot.kind === "draws" ? plot.note : plot.reason}`;
 }
 
 export function LayerPill({

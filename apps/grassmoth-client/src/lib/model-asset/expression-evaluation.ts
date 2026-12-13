@@ -228,3 +228,20 @@ export function mechanismDrift(
     ? potentialDrift(mechanism.expression, inputs, target)
     : scalarValue(evaluateExpression(mechanism.expression, inputs));
 }
+
+/** The state operands arriving at a local mechanism, in declaration order. */
+export function expressionStates(expressions: readonly Expression[]): readonly ConstructId[] {
+  const ids = new Set<ConstructId>();
+  const visit = (expression: Expression): void => {
+    if (expression.kind === "state") ids.add(expression.construct_id);
+    if (expression.kind === "binary") {
+      visit(expression.left);
+      visit(expression.right);
+    }
+    if (expression.kind === "call") {
+      for (const argument of expression.arguments) visit(argument);
+    }
+  };
+  for (const expression of expressions) visit(expression);
+  return [...ids];
+}

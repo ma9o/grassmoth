@@ -1,12 +1,13 @@
-import type { FlowPlot } from "@/lib/model-asset/flow-plots";
 import type { ResponseAxis, ResponseSlice } from "@/lib/model-asset/spec-plots";
 import type { LawPoint, Range, SpecLawPlot } from "@/lib/model-asset/spec-state-law";
+import type { OutputSamples } from "@/lib/model-asset/spec-trajectories";
 import { formatSignificant } from "@/lib/utils/format";
 import { CHART_COLORS, cssColor } from "./chart-tokens";
 import { extentOf, jitter, linearScale, padDomain } from "./plot-geometry";
 import { LawMarks, ResponseMarks } from "./spec-marks";
 
-const ink = cssColor(CHART_COLORS.prior);
+const inkColor = (retained: boolean) =>
+  cssColor(retained ? CHART_COLORS.posterior : CHART_COLORS.prior);
 const text = cssColor(CHART_COLORS.axis);
 const grid = cssColor(CHART_COLORS.grid);
 const scale = (domain: Range, pixels: Range) =>
@@ -56,6 +57,7 @@ export function SpecLawChart({
   detail = false,
   captions = true,
   showLabel = true,
+  retained = law.retained,
 }: {
   readonly law: SpecLawPlot;
   readonly width: number;
@@ -63,6 +65,7 @@ export function SpecLawChart({
   readonly detail?: boolean;
   readonly captions?: boolean;
   readonly showLabel?: boolean;
+  readonly retained?: boolean;
 }) {
   const shape = law.shape;
   const label = `${law.label} · ${law.family}`;
@@ -101,6 +104,7 @@ export function SpecLawChart({
               shape={shape.value}
               x={scale(shape.value.domain, pixels)}
               height={Math.max(3, height - plotTop - size - 2)}
+              retained={retained}
             />
           </g>
           <AxisEnds
@@ -125,14 +129,17 @@ function OutputAxis({
   pixels,
   values,
   font,
+  retained = false,
 }: {
   readonly limits: Range;
   readonly y: Coordinate;
   readonly pixels: Range;
   readonly values: readonly number[];
   readonly font: number;
+  readonly retained?: boolean;
 }) {
   const [left, right] = pixels;
+  const ink = inkColor(retained);
   return (
     <>
       <g aria-label="Output range" fontSize={font} fill={text} textAnchor="end">
@@ -165,18 +172,21 @@ function InputAxis({
   x,
   pixels,
   bottom,
+  retained = false,
 }: {
   readonly axis: ResponseAxis;
   readonly x: Coordinate;
   readonly pixels: Range;
   readonly bottom: number;
+  readonly retained?: boolean;
 }) {
   const [left, right] = pixels;
+  const ink = inkColor(retained);
   return (
     <g transform={`translate(0,${bottom + 3})`}>
       <line x1={left} x2={right} y1={0} y2={0} stroke={grid} />
       {axis.law?.shape.kind === "plot" && (
-        <LawMarks shape={axis.law.shape.value} x={x} height={19} />
+        <LawMarks shape={axis.law.shape.value} x={x} height={19} retained={axis.law.retained} />
       )}
       {axis.given.map((v) => (
         <line key={v} x1={x(v)} x2={x(v)} y1={2} y2={19} stroke={ink} strokeWidth={2} />
@@ -191,9 +201,8 @@ function functionSeries(axis: ResponseAxis | null, points: readonly LawPoint[]) 
   return !axis && first ? [first, { ...first, x: 1 }] : points;
 }
 
-function firstDayValues(output: FlowPlot | undefined) {
-  if (output?.kind !== "draws") return [];
-  return output.rows.map((row) => row[0]).filter((value) => value !== undefined);
+function firstDayValues(output: OutputSamples | undefined): readonly number[] {
+  return output?.kind === "samples" ? output.values : [];
 }
 
 /** In details the input law shares the function's x axis and the day-one outputs share its y axis. */
@@ -204,13 +213,15 @@ export function ResponseChart({
   detail = false,
   output,
   reading = false,
+  retained = false,
 }: {
   readonly slice: ResponseSlice;
   readonly width: number;
   readonly height: number;
   readonly detail?: boolean;
-  readonly output?: FlowPlot | undefined;
+  readonly output?: OutputSamples | undefined;
   readonly reading?: boolean;
+  readonly retained?: boolean;
 }) {
   if (slice.plot.kind === "unavailable") {
     return (
@@ -249,9 +260,18 @@ export function ResponseChart({
       {limits[0] <= 0 && limits[1] >= 0 && (
         <line x1={left} x2={right} y1={y(0)} y2={y(0)} stroke={grid} strokeWidth={1} />
       )}
-      <ResponseMarks points={series} x={x} y={y} single={series.length === 1} />
-      <OutputAxis limits={limits} y={y} pixels={pixels} values={values} font={font} />
-      {detail && axis && <InputAxis axis={axis} x={x} pixels={pixels} bottom={bottom} />}
+      <ResponseMarks points={series} x={x} y={y} single={series.length === 1} retained={retained} />
+      <OutputAxis
+        limits={limits}
+        y={y}
+        pixels={pixels}
+        values={values}
+        font={font}
+        retained={retained}
+      />
+      {detail && axis && (
+        <InputAxis axis={axis} x={x} pixels={pixels} bottom={bottom} retained={retained} />
+      )}
       {axis ? (
         <AxisEnds domain={domain} pixels={pixels} y={height - 1} size={font} />
       ) : (

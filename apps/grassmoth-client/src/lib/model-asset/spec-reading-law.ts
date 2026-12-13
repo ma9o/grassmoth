@@ -10,11 +10,11 @@ import { formatSignificant } from "@/lib/utils/format";
 import {
   type ExpressionInputs,
   evaluateExpression,
+  expressionStates,
   finiteValue,
   PlotUnavailable,
   scalarValue,
 } from "./expression-evaluation";
-import { expressionStates } from "./flow-plots";
 import {
   type ConditionalReading,
   conditionalReading,
@@ -30,6 +30,7 @@ import {
   type SpecLawPlot,
   type StateShape,
 } from "./spec-state-law";
+import { isRetainedDistribution, median, usesRetainedLaw } from "./spec-trajectories";
 
 const scalar = (expr: Expression, inputs: ExpressionInputs) =>
   finiteValue(scalarValue(evaluateExpression(expr, inputs)));
@@ -198,6 +199,162 @@ function readingShape(
   };
 }
 
+function rangeOf(values: readonly number[]): Range {
+  let low = Number.POSITIVE_INFINITY;
+  let high = Number.NEGATIVE_INFINITY;
+  for (const value of values) {
+    if (value < low) low = value;
+    if (value > high) high = value;
+  }
+  return [low, high];
+}
+
+function sampleCenter(law: ConditionalReading): number {
+  try {
+    return finiteValue(law.mean());
+  } catch (error) {
+    if (!(error instanceof PlotUnavailable)) throw error;
+    return finiteValue(law.quantile(0.5));
+  }
+}
+
+function centralSample(samples: readonly ConditionalReading[]): ConditionalReading {
+  const ordered = samples
+    .map((law) => [sampleCenter(law), law] as const)
+    .toSorted(([a], [b]) => a - b);
+  const middle = ordered[Math.floor(ordered.length / 2)];
+  if (!middle) throw new PlotUnavailable("No display draws for the reading law.");
+  return middle[1];
+}
+
+function readingGrid(
+  samples: readonly ConditionalReading[],
+  discrete: boolean,
+  bounds: {
+    readonly low: number;
+    readonly binWidth: number;
+    readonly count: number;
+    readonly domain: Range;
+  },
+): readonly number[] {
+  if (discrete) {
+    return Array.from(
+      { length: bounds.count },
+      (_, i) => bounds.low + (bounds.binWidth - 1) / 2 + i * bounds.binWidth,
+    );
+  }
+  const representative = centralSample(samples);
+  const extra = samples.length <= 32 ? samples.map((law) => finiteValue(law.quantile(0.5))) : [];
+  return [
+    ...new Set([
+      ...plotGrid(bounds.domain, 96),
+      ...plotGrid([0.01, 0.99], 64).map((p) => finiteValue(representative.quantile(p))),
+      ...extra,
+    ]),
+  ].toSorted((a, b) => a - b);
+}
+
+function readingShapeFromSamples(samples: readonly ConditionalReading[]): StateShape {
+  const first = samples[0];
+  if (!first) throw new PlotUnavailable("No display draws for the reading law.");
+  if (first.measure.kind === "point") {
+    const values = samples.map((law) =>
+      law.measure.kind === "point"
+        ? finiteValue(law.measure.value)
+        : finiteValue(law.quantile(0.5)),
+    );
+    const domain = rangeOf(values);
+    return { domain, curve: [], referenceAtom: median(values), atoms: domain };
+  }
+  const discrete = first.measure.kind === "mass";
+  const lastCategory = first.measure.kind === "mass" ? first.measure.lastCategory : undefined;
+  const low =
+    lastCategory === undefined
+      ? rangeOf(samples.map((law) => finiteValue(law.quantile(0.01))))[0]
+      : 0;
+  const high = lastCategory ?? rangeOf(samples.map((law) => finiteValue(law.quantile(0.99))))[1];
+  const binWidth = discrete ? Math.ceil((high - low + 1) / 128) : 0;
+  const count = discrete ? Math.ceil((high - low + 1) / binWidth) : 0;
+  const domain: Range = discrete ? [low - 0.5, low + count * binWidth - 0.5] : [low, high];
+  const xs = readingGrid(samples, discrete, { low, binWidth, count, domain });
+  const envelope = samples.map((law) => {
+    const raw = xs.map((x) => measureHeight(law.measure, x, binWidth));
+    const maxRaw = rangeOf(raw)[1];
+    const peak = discrete
+      ? maxRaw
+      : Math.max(maxRaw, measureHeight(law.measure, finiteValue(law.quantile(0.5)), 0));
+    if (!(peak > 0)) throw new PlotUnavailable("No finite probability in the displayed range.");
+    return { raw, peak };
+  });
+  const commonPeak = rangeOf(envelope.map((p) => p.peak))[1];
+  return {
+    domain,
+    curve: xs.map((x, index) => {
+      const heights = envelope.map((p) => (p.raw[index] ?? 0) / (discrete ? commonPeak : p.peak));
+      const [min, max] = rangeOf(heights);
+      return { x, value: median(heights), min, max };
+    }),
+    atoms: null,
+    referenceAtom: null,
+    ...(discrete ? { binWidth } : {}),
+  };
+}
+
+function readingStateLabel(
+  entries: readonly (readonly [ConstructId, number])[] | null,
+  model: DynamicalModelSpec,
+): string {
+  if (!entries || entries.length === 0) return "Conditional reading law";
+  const level = (id: ConstructId, v: number) =>
+    `${humanize(model.constructs[id]?.name ?? id)} = ${formatSignificant(v)}`;
+  return `At ${entries.map(([id, v]) => level(id, v)).join(", ")}`;
+}
+
+function retainedReadingLawPlot(params: {
+  readonly indicator: IndicatorSpec;
+  readonly model: DynamicalModelSpec;
+  readonly draws: ModelDraws;
+  readonly uses: readonly CoefficientUse[];
+  readonly ids: readonly ConstructId[];
+}): SpecLawPlot {
+  const { indicator, model, draws, uses, ids } = params;
+  const time = draws.times[0] ?? 0;
+  const likelihood = indicator.likelihood;
+  const at = projectPlot(() =>
+    ids.map(
+      (id) =>
+        [
+          id,
+          median(
+            Array.from({ length: draws.count }, (_, i) =>
+              finiteValue(draws.inputs(i, time, indicator).state(id)),
+            ),
+          ),
+        ] as const,
+    ),
+  );
+  const fixedCenter = draws.inputs(0, time, indicator);
+  return {
+    label: readingStateLabel(at.kind === "plot" ? at.value : null, model),
+    family: likelihood ? readingFamily(likelihood.law, model, fixedCenter) : "Observation law",
+    uses,
+    retained: true,
+    shape: projectPlot(() => {
+      if (!likelihood) throw new PlotUnavailable("No observation law assigned.");
+      if (at.kind === "unavailable") throw new PlotUnavailable(at.reason);
+      const centerStates = new Map<ConstructId, number>(at.value);
+      const samples = Array.from({ length: draws.count }, (_, i) => {
+        const draw = draws.inputs(i, time, indicator);
+        return conditionalReading(likelihood.law, {
+          state: (id) => centerStates.get(id) ?? draw.state(id),
+          parameter: draw.parameter,
+        });
+      });
+      return readingShapeFromSamples(samples);
+    }),
+  };
+}
+
 /** Hold the state at its initial location and the response coefficients at their authored medians. */
 export function readingLawPlot(
   indicator: IndicatorSpec,
@@ -206,24 +363,26 @@ export function readingLawPlot(
   args: { readonly spread: readonly Expression[] },
 ): SpecLawPlot {
   const uses: readonly CoefficientUse[] = coefficientUses(args.spread);
+  const likelihood = indicator.likelihood;
+  const allExpressions = likelihood
+    ? observationArguments(likelihood.law).map(([, expr]) => expr)
+    : [];
+  const ids = expressionStates(allExpressions);
+  const retained =
+    usesRetainedLaw(model, coefficientUses(allExpressions)) ||
+    ids.some((id) => isRetainedDistribution(model, model.constructs[id]?.distribution));
+  if (retained) {
+    return retainedReadingLawPlot({ indicator, model, draws, uses, ids });
+  }
   const shapeOperands = new Set(uses.map((u) => `${u.parameterId}/${u.role}`));
   const time = draws.times[0] ?? 0;
   const center = draws.inputs("median", time, indicator);
-  const likelihood = indicator.likelihood;
-  const ids = likelihood
-    ? expressionStates(observationArguments(likelihood.law).map(([, expr]) => expr))
-    : [];
   const at = projectPlot(() => ids.map((id) => [id, center.state(id)] as const));
-  const level = (id: ConstructId, v: number) =>
-    `${humanize(model.constructs[id]?.name ?? id)} = ${formatSignificant(v)}`;
-  const label =
-    at.kind === "plot" && at.value.length > 0
-      ? `At ${at.value.map(([id, v]) => level(id, v)).join(", ")}`
-      : "Conditional reading law";
   return {
-    label,
+    label: readingStateLabel(at.kind === "plot" ? at.value : null, model),
     family: likelihood ? readingFamily(likelihood.law, model, center) : "Observation law",
     uses,
+    retained: false,
     shape: projectPlot(() => {
       if (!likelihood) throw new PlotUnavailable("No observation law assigned.");
       if (at.kind === "unavailable") throw new PlotUnavailable(at.reason);

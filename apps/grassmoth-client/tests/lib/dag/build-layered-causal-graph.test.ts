@@ -1,7 +1,7 @@
 import type { CausalEdgeSpec, ConstructSpec } from "@grassmoth/api-types";
 import { describe, expect, it } from "vitest";
 import { baseline, modelFixture, outcome, treatment } from "@/lib/__fixtures__/model";
-import { buildLayeredCausalGraph, GRAPH_DENSITIES } from "@/lib/dag/build-layered-causal-graph";
+import { buildLayeredCausalGraph } from "@/lib/dag/build-layered-causal-graph";
 import { placeComparisonOverlay } from "@/lib/dag/comparison-overlay";
 import { modelEdges } from "@/lib/model-accessors";
 
@@ -15,67 +15,68 @@ const response: CausalEdgeSpec["mechanisms"][number] = {
     right: { kind: "state", construct_id: outcome.id },
   },
 };
-const constructs: ConstructSpec[] = [{ ...baseline, role: "exogenous" }, treatment, outcome];
+const constructs: readonly ConstructSpec[] = [
+  { ...baseline, role: "exogenous" },
+  treatment,
+  outcome,
+];
 const edges = modelEdges(modelFixture).map((edge) =>
   edge.effect.id === outcome.id ? { ...edge, mechanisms: [response] } : edge,
 );
-const build = (items = constructs) =>
-  buildLayeredCausalGraph(items, edges, outcome.id, GRAPH_DENSITIES.rich);
+const build = (items: readonly ConstructSpec[] = constructs) =>
+  buildLayeredCausalGraph(items, edges, outcome.id);
 
 describe("buildLayeredCausalGraph", () => {
-  it("draws mechanisms as rows of the construct they drive, each edge ending on its reader", () => {
+  it("orders constructs causally, groups mechanisms under their effect, and maps edges to readers", () => {
     const built = build();
-    expect(built.graph.nodes.map((node) => node.id)).toEqual([
-      baseline.id,
-      treatment.id,
-      outcome.id,
-    ]);
+    const own = outcome.dynamics[0]?.id;
+    const [bareEdge, mechanismEdge] = edges;
+    if (!own || !bareEdge || !mechanismEdge) throw new Error("Missing model fixture terms.");
+    expect([...built.nodeMeta.keys()]).toEqual([baseline.id, treatment.id, outcome.id]);
     expect(built.nodeMeta.get(baseline.id)?.kind).toBe("exogenous");
+    expect(built.nodeMeta.get(treatment.id)?.kind).toBe("construct");
     const card = built.nodeMeta.get(outcome.id);
     if (card?.kind !== "construct") throw new Error("The outcome is drawn as a card.");
     expect(card.rows.map((row) => [row.mechanism.id, row.owner.kind])).toEqual([
-      [outcome.dynamics[0]?.id, "construct"],
+      [own, "construct"],
       [response.id, "edge"],
     ]);
-    expect(built.graph.edges.slice(0, 2)).toEqual([
-      expect.objectContaining({ source: `${baseline.id}#out`, target: `${treatment.id}#card` }),
-      expect.objectContaining({ source: treatment.id, target: `${response.id}#in` }),
-    ]);
-    expect([...built.arrowMeta.values()].map(({ row }) => row?.mechanism.id ?? null)).toEqual([
-      null,
-      response.id,
-    ]);
-  });
-
-  it("sends each time-varying construct a carry arrow, into the rows that read its own state", () => {
-    const built = build();
-    const own = outcome.dynamics[0]?.id;
-    // The time-invariant input has none; the state no row reads loops on its own node.
-    expect(built.graph.edges.slice(2)).toEqual([
-      expect.objectContaining({
-        source: `${treatment.id}#carry`,
-        target: `${treatment.id}#carried`,
-      }),
-      expect.objectContaining({ source: `${outcome.id}#carry`, target: `${own}#in` }),
-      expect.objectContaining({ source: `${outcome.id}#carry`, target: `${response.id}#in` }),
-    ]);
     expect(
-      [...built.carryMeta.values()].map(({ construct, row }) => [
-        construct.id,
+      [...built.arrowMeta].map(([id, { edge, cause, effect, row }]) => [
+        id,
+        edge.id,
+        cause.id,
+        effect.id,
         row?.mechanism.id ?? null,
       ]),
     ).toEqual([
-      [treatment.id, null],
-      [outcome.id, own],
-      [outcome.id, response.id],
+      [`${bareEdge.id}>card`, bareEdge.id, baseline.id, treatment.id, null],
+      [
+        `${mechanismEdge.id}>${response.id}`,
+        mechanismEdge.id,
+        treatment.id,
+        outcome.id,
+        response.id,
+      ],
+    ]);
+    expect(
+      [...built.rows].map(([id, { effect, row }]) => [id, effect, row.owner.kind, row.reads]),
+    ).toEqual([
+      [own, outcome.id, "construct", [outcome.id]],
+      [response.id, outcome.id, "edge", [treatment.id, outcome.id]],
     ]);
   });
 
   it("preserves topology and graph identity when every display name changes", () => {
     const before = build();
     const after = build(constructs.map((item, index) => ({ ...item, name: `renamed ${index}` })));
-    expect(after.graph).toEqual(before.graph);
-    const identities = (bundle: typeof before) =>
+    const nodes = (bundle: typeof before) =>
+      [...bundle.nodeMeta].map(([id, meta]) => [
+        id,
+        meta.kind,
+        meta.kind === "construct" ? meta.rows.map((row) => row.mechanism.id) : [],
+      ]);
+    const arrowIdentities = (bundle: typeof before) =>
       [...bundle.arrowMeta].map(([id, { edge, cause, effect, row }]) => [
         id,
         edge.id,
@@ -83,7 +84,17 @@ describe("buildLayeredCausalGraph", () => {
         effect.id,
         row?.mechanism.id ?? null,
       ]);
-    expect(identities(after)).toEqual(identities(before));
+    const rowIdentities = (bundle: typeof before) =>
+      [...bundle.rows].map(([id, { effect, row }]) => [
+        id,
+        effect,
+        row.owner.kind,
+        row.owner.id,
+        row.reads,
+      ]);
+    expect(nodes(after)).toEqual(nodes(before));
+    expect(arrowIdentities(after)).toEqual(arrowIdentities(before));
+    expect(rowIdentities(after)).toEqual(rowIdentities(before));
   });
 });
 

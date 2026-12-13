@@ -6,7 +6,7 @@ import type { FunctionBox, SpecLink } from "@/lib/dag/spec-layout";
 import type { EntitySelection } from "@/lib/model-asset/selection";
 import { glyphKey } from "@/lib/model-asset/spec-plots";
 import { DagEdge } from "../core/dag-edge";
-import { WarningMark } from "./layered-graph-marks";
+import { graphButton, WarningMark } from "./layered-graph-marks";
 import { glyphControls, type SpecView } from "./layered-spec-glyphs";
 
 function functionNodeLit(box: FunctionBox, focused: FocusedParts): boolean {
@@ -17,24 +17,37 @@ function functionNodeLit(box: FunctionBox, focused: FocusedParts): boolean {
   return focused.constructs.has(box.glyph.construct);
 }
 
+function functionNodeOpacity(
+  focused: FocusedParts | null,
+  lit: boolean,
+  receded: boolean,
+  selected: boolean,
+): number {
+  if (selected) return 1;
+  if (focused !== null) return lit ? 1 : 0.25;
+  return receded ? 0.45 : 1;
+}
+
 export function FunctionNode({
   box,
   spec,
   focused,
   onFocus,
   failures,
+  receded = false,
 }: {
   readonly box: FunctionBox;
   readonly spec: SpecView;
   readonly focused: FocusedParts | null;
   readonly onFocus: (focus: GraphFocus | null) => void;
   readonly failures: readonly string[];
+  readonly receded?: boolean;
 }) {
   const { glyph, mechanism } = box;
   const controls = glyphControls(spec, glyph);
   const selected = controls["aria-pressed"];
   const several = glyph.slices.length > 1;
-  const dimmed = focused !== null && !functionNodeLit(box, focused);
+  const lit = focused !== null && functionNodeLit(box, focused);
   const focus: GraphFocus = mechanism ? { kind: "mechanism", id: mechanism } : glyph.selection;
   const hover = (active: boolean) => onFocus(active ? focus : null);
   return (
@@ -48,7 +61,7 @@ export function FunctionNode({
       data-function-id={box.id}
       data-indicator-arrow={mechanism ? undefined : glyph.selection.id}
       transform={`translate(${box.x},${box.y})`}
-      opacity={dimmed && !selected ? 0.25 : 1}
+      opacity={functionNodeOpacity(focused, lit, receded, selected)}
       aria-label={mechanism ? `Mechanism ${glyph.label}` : `Expected reading for ${glyph.label}`}
     >
       <title>{`${glyph.label} · ${glyph.units}`}</title>
@@ -93,6 +106,7 @@ export function FunctionNode({
                 width={box.width - 14}
                 height={FUNCTION_CHART_HEIGHT}
                 reading={mechanism === null}
+                retained={glyph.retained}
               />
             </foreignObject>
           </g>
@@ -110,17 +124,81 @@ function linkLit(link: SpecLink, focused: FocusedParts): boolean {
   return link.carry && focused.constructs.has(link.selection.id);
 }
 
-function linkStyle(
-  active: boolean,
-  change: keyof typeof COMPARISON_COLORS | undefined,
-  dimmed: boolean,
-  zoom: number,
-) {
+function linkOpacity(focused: boolean, lit: boolean, receded: boolean): number {
+  if (focused) return lit ? 0.95 : 0.22;
+  return receded ? 0.38 : 0.95;
+}
+
+function linkStyle({
+  active,
+  change,
+  focused,
+  lit,
+  receded,
+  zoom,
+}: {
+  readonly active: boolean;
+  readonly change: keyof typeof COMPARISON_COLORS | undefined;
+  readonly focused: boolean;
+  readonly lit: boolean;
+  readonly receded: boolean;
+  readonly zoom: number;
+}) {
   if (active) return { color: "var(--primary)", width: 1.5, opacity: 0.95 };
-  if (change === undefined) {
-    return { color: DAG_COLORS.slate, width: 1.5, opacity: dimmed ? 0.22 : 0.95 };
+  if (change !== undefined) {
+    return { color: COMPARISON_COLORS[change], width: Math.max(1.5, 3 / zoom), opacity: 1 };
   }
-  return { color: COMPARISON_COLORS[change], width: Math.max(1.5, 3 / zoom), opacity: 1 };
+  return {
+    color: DAG_COLORS.slate,
+    width: 1.5,
+    opacity: linkOpacity(focused, lit, receded),
+  };
+}
+
+function isLinkActive(link: SpecLink, selection: EntitySelection | null): boolean {
+  if (selection === null) return false;
+  if (glyphKey(selection) === glyphKey(link.selection)) return true;
+  return (
+    link.mechanism !== null && selection.kind !== "indicator" && selection.glyph === link.mechanism
+  );
+}
+
+function bareEdgeProps({
+  link,
+  active,
+  onSelect,
+  onFocus,
+}: {
+  readonly link: SpecLink;
+  readonly active: boolean;
+  readonly onSelect: ((selection: EntitySelection) => void) | undefined;
+  readonly onFocus: ((focus: GraphFocus | null) => void) | undefined;
+}) {
+  if (link.mechanism !== null || link.selection.kind !== "edge" || !onSelect) {
+    return {
+      group: { role: "img" as const },
+      edge: { interactive: false },
+    };
+  }
+  const select = () => onSelect(link.selection);
+  return {
+    group: {
+      ...graphButton(select),
+      "aria-pressed": active,
+      ...(onFocus
+        ? {
+            onFocus: () => onFocus(link.selection),
+            onBlur: () => onFocus(null),
+          }
+        : {}),
+    },
+    edge: {
+      interactive: true,
+      ...(onFocus
+        ? { onHoverChange: (hovered: boolean) => onFocus(hovered ? link.selection : null) }
+        : {}),
+    },
+  };
 }
 
 export function SpecConnection({
@@ -130,6 +208,9 @@ export function SpecConnection({
   selection,
   change,
   zoom = 1,
+  receded = false,
+  onSelect,
+  onFocus,
 }: {
   readonly link: SpecLink;
   readonly labels: ReadonlyMap<string, string>;
@@ -137,17 +218,22 @@ export function SpecConnection({
   readonly selection: EntitySelection | null;
   readonly change?: keyof typeof COMPARISON_COLORS | undefined;
   readonly zoom?: number;
+  readonly receded?: boolean;
+  readonly onSelect?: ((selection: EntitySelection) => void) | undefined;
+  readonly onFocus?: ((focus: GraphFocus | null) => void) | undefined;
 }) {
-  const key = glyphKey(link.selection);
-  const active =
-    selection !== null &&
-    (glyphKey(selection) === key ||
-      (link.mechanism !== null &&
-        selection.kind !== "indicator" &&
-        selection.glyph === link.mechanism));
+  const active = isLinkActive(link, selection);
   const lit = active || (focused !== null && linkLit(link, focused));
-  const style = linkStyle(active, change, focused !== null && !lit, zoom);
+  const style = linkStyle({
+    active,
+    change,
+    focused: focused !== null,
+    lit,
+    receded,
+    zoom,
+  });
   const label = `${labels.get(link.source)} → ${labels.get(link.target)}${link.carry ? " (next time slice)" : ""}`;
+  const interaction = bareEdgeProps({ link, active, onSelect, onFocus });
   return (
     <g
       data-source={link.source}
@@ -156,7 +242,7 @@ export function SpecConnection({
       data-change={change}
       data-carry-id={link.carry ? link.source : undefined}
       aria-label={label}
-      role="img"
+      {...interaction.group}
     >
       <title>{label}</title>
       <DagEdge
@@ -166,6 +252,7 @@ export function SpecConnection({
         width={style.width}
         highlighted={active}
         opacity={style.opacity}
+        {...interaction.edge}
       />
     </g>
   );

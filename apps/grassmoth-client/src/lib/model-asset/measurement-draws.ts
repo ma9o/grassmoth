@@ -171,12 +171,3 @@ export function conditionalReading(
     }
   }
 }
-
-/** A single display draw on the same conditional law as the reading glyph. */
-export function measurementDraw(
-  law: ObservationLawSpec,
-  inputs: ExpressionInputs,
-  probability: number,
-): number {
-  return conditionalReading(law, inputs).quantile(probability);
-}

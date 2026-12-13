@@ -26,6 +26,7 @@ export function StateLawStrip({
   readonly box: Box;
 }) {
   const laws = stateLawGlyphs(spec.plots, id);
+  if (laws.length === 0) return null;
   const width = box.width / laws.length;
   return (
     <g transform={`translate(${box.x},${box.top})`}>
@@ -37,7 +38,12 @@ export function StateLawStrip({
           aria-label={`${glyph.label} · ${glyph.law.family}`}
         >
           <foreignObject x={2} y={0} width={width - 4} height={box.height} pointerEvents="none">
-            <SpecLawChart law={glyph.law} width={width - 4} height={box.height} />
+            <SpecLawChart
+              law={glyph.law}
+              width={width - 4}
+              height={box.height}
+              retained={glyph.law.retained}
+            />
           </foreignObject>
         </g>
       ))}

@@ -4,9 +4,7 @@ import { type EntityPresentation, resolveEntity } from "@/lib/model-asset/entiti
 import type { ScopeContext } from "@/lib/model-asset/scope";
 import type { EntitySelection } from "@/lib/model-asset/selection";
 import { humanize, mechanismName } from "@/lib/model-asset/selection";
-import { glyphKey, type SpecPlots, viewedSpecPlots } from "@/lib/model-asset/spec-plots";
-import { cn } from "@/lib/utils";
-import { AuthoredEquations } from "./authored-equations";
+import { glyphKey, viewedSpecPlots } from "@/lib/model-asset/spec-plots";
 import { DefinitionContext } from "./definition-context";
 import { NodeEquations } from "./node-equations";
 import { Hint, OwnerLink, Section } from "./scope-primitives";
@@ -139,14 +137,12 @@ function DetailsContent({
   context,
   loading,
   tick,
-  plots,
 }: {
   readonly selection: EntitySelection | null;
   readonly entity: EntityPresentation | null | undefined;
   readonly context: ScopeContext;
   readonly loading: boolean;
   readonly tick: TimelineRevision | undefined;
-  readonly plots: SpecPlots | null;
 }) {
   if (loading) {
     return (
@@ -155,7 +151,7 @@ function DetailsContent({
       </p>
     );
   }
-  if (context.dataDiff) {
+  if (context.dataDiff && !selection?.glyph) {
     return (
       <DataComparisonEvidence context={context} report={context.dataDiff} selection={selection} />
     );
@@ -165,24 +161,9 @@ function DetailsContent({
   if (selection.glyph) {
     return <FunctionDetails selection={selection} entity={entity} context={context} />;
   }
-  if (selection.kind === "construct") {
-    const editReadings = plots ? "nodes" : "rows";
-    return (
-      <ConstructScope
-        context={context}
-        id={selection.id}
-        editReadings={tick?.record.attempt.action === "edit_model" ? editReadings : null}
-      />
-    );
-  }
+  if (selection.kind === "construct") return <ConstructScope context={context} id={selection.id} />;
   if (selection.kind === "edge") return <EdgeScope context={context} id={selection.id} />;
-  return (
-    <IndicatorScope
-      context={context}
-      id={selection.id}
-      hasSpecPlot={plots?.has(selection.id) === true}
-    />
-  );
+  return <IndicatorScope context={context} id={selection.id} />;
 }
 
 function detailsTitle(
@@ -204,8 +185,8 @@ const SCOPE =
   "flex min-h-0 flex-1 flex-row flex-wrap content-start items-start gap-x-3 gap-y-[18px] overflow-x-auto pb-2 [writing-mode:vertical-lr] [&>*]:[writing-mode:horizontal-tb] [&>section]:max-h-full [&>section]:w-[280px] [&>section[data-wide]]:w-[400px] [&>section>div:last-child]:overflow-auto";
 
 /**
- * An edit shows equations with their selected DAG node. Other actions retain model-wide navigation.
- * Clearing selection returns to the model-wide state produced by the viewed action:
+ * Selecting any DAG node shows its local equations, specification plots, and entity details across
+ * every action. Clearing selection returns to the model-wide state produced by the viewed action:
  * - edit_model: the model as specified, meaning its checks against the question, how the question
  *   is identified, and the evidence of its predictive checks for every indicator under the laws
  *   the model holds.
@@ -217,7 +198,9 @@ const SCOPE =
  *   indicator, the effect's paired draws or why it is withheld, and its checks.
  * - data_diff: every variable's observations and all replicates, test-statistic distributions,
  *   each side's statistic histograms, point changes and comparison limitations. Selecting an
- *   indicator scopes that evidence to it; selecting a construct scopes it to its indicators.
+ *   indicator scopes that evidence to it; selecting a construct scopes it to its indicators;
+ *   selecting a mechanism or expected-reading node inspects its equation and specification plots.
+ * - model_diff: structural and law differences between the compared revisions.
  * Evidence stays at full resolution: distributions, individual draws and chains, observations
  * over time. Counts, means, intervals and verdicts may label a chart but never replace it, because
  * reading a Bayesian model depends on seeing the whole distribution.
@@ -235,11 +218,20 @@ export function DetailsPane({
 }) {
   const entity = selection ? resolveEntity(context.entities, selection) : null;
   const step = tick?.record.attempt.action ?? null;
-  const plots = viewedSpecPlots(context.modelSnapshot, step);
+  const plots = viewedSpecPlots(context.modelSnapshot);
   const model = context.modelSnapshot.dynamical_model_spec;
-  const overview =
-    step !== "edit_model" && model && context.entities.constructs.length > 0 ? model : null;
   const related = entity && entity.relationships.length > 0 ? entity : null;
+  const showSpec =
+    !loading &&
+    plots !== null &&
+    selection !== null &&
+    entity !== null &&
+    (!context.dataDiff || Boolean(selection.glyph));
+  const actionFirst =
+    (step === "prepare_data" || step === "simulate") && selection !== null && !selection.glyph;
+  const specSections = showSpec ? (
+    <SpecSections context={context} selection={selection} plots={plots} />
+  ) : null;
   return (
     <section
       aria-label="Model details"
@@ -260,40 +252,21 @@ export function DetailsPane({
         )}
         <PaneToggle title="model state" />
       </div>
-      <div className="flex min-h-0 flex-1 gap-3 p-3">
-        {overview && (
-          <div className="flex min-h-0 min-w-[440px] flex-1 border-r pr-3 pb-2 [&>section]:max-h-full [&>section]:w-full [&>section>div:last-child]:overflow-y-auto">
-            <AuthoredEquations model={overview} context={context} selection={selection} />
-          </div>
-        )}
-        <div
-          className={cn(
-            "flex min-h-0 min-w-0 flex-col gap-2",
-            overview ? "max-w-[calc(100%-464px)] flex-none" : "flex-1",
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 p-3">
+        {related && <DefinitionContext entity={related} onSelect={context.select} />}
+        <div key={selection ? glyphKey(selection) : tick?.record.seq} className={SCOPE}>
+          {!loading && model && selection && entity && (
+            <NodeEquations model={model} entities={context.entities} selection={selection} />
           )}
-        >
-          {related && <DefinitionContext entity={related} onSelect={context.select} />}
-          <div key={selection ? glyphKey(selection) : tick?.record.seq} className={SCOPE}>
-            {!loading && step === "edit_model" && model && selection && entity && (
-              <NodeEquations
-                model={model}
-                entities={context.entities}
-                selection={selection}
-                separateNodes={plots !== null}
-              />
-            )}
-            {!loading && plots && selection && entity && (
-              <SpecSections context={context} selection={selection} plots={plots} />
-            )}
-            <DetailsContent
-              selection={selection}
-              entity={entity}
-              context={context}
-              loading={loading}
-              tick={tick}
-              plots={plots}
-            />
-          </div>
+          {!actionFirst && specSections}
+          <DetailsContent
+            selection={selection}
+            entity={entity}
+            context={context}
+            loading={loading}
+            tick={tick}
+          />
+          {actionFirst && specSections}
         </div>
       </div>
     </section>

@@ -173,32 +173,6 @@ export function ParameterLawSections({
     });
 }
 
-/** Parameter-level detail sits behind the composed quantity passed to the next node. */
-export function LawSections({
-  context,
-  uses,
-}: {
-  readonly context: ScopeContext;
-  readonly uses: readonly CoefficientUse[];
-}) {
-  const [open, setOpen] = useState(false);
-  if (uses.length === 0) return null;
-  return (
-    <Section title="Parameter laws">
-      <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary className="cursor-pointer text-muted-foreground">
-          Input laws and diagnostics
-        </summary>
-        {open && (
-          <div className="mt-3 space-y-3">
-            <ParameterLawSections context={context} uses={uses} />
-          </div>
-        )}
-      </details>
-    </Section>
-  );
-}
-
 /** The saved simulation's history of one state or indicator, when it was simulated. */
 export function SimulatedHistory({
   context,

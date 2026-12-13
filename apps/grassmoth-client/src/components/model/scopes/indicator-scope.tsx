@@ -1,23 +1,18 @@
 import type { IndicatorId } from "@grassmoth/api-types";
-import { modelFlowPlots } from "@/lib/model-asset/flow-plots";
 import { indicatorPresentation } from "@/lib/model-asset/inspector";
-import { ownLawUses } from "@/lib/model-asset/laws";
 import type { ScopeContext } from "@/lib/model-asset/scope";
 import { formatFillNull, humanize } from "@/lib/model-asset/selection";
 import { Hint, KeyValue, Section, StatusIcon } from "../scope-primitives";
-import { FlowSection } from "./flow-sections";
-import { LawSections, SimulatedHistory } from "./law-sections";
+import { SimulatedHistory } from "./law-sections";
 import { Reasoning } from "./reasoning";
 import { ObservationPlots, ObservedProfile } from "./recorded-history";
 
 export function IndicatorScope({
   context,
   id,
-  hasSpecPlot = false,
 }: {
   readonly context: ScopeContext;
   readonly id: IndicatorId;
-  readonly hasSpecPlot?: boolean;
 }) {
   const scope = indicatorPresentation(context, id);
   if (!scope) return null;
@@ -27,70 +22,9 @@ export function IndicatorScope({
     (variable) => variable.observation.id === id,
   );
   const empirical = context.modelSnapshot.profile?.indicators[id]?.profile;
-  const model = context.modelSnapshot.dynamical_model_spec;
   return (
     <>
-      <Section title="Measurement">
-        <Reasoning value={indicator.reasoning} />
-        <details>
-          <summary className="cursor-pointer text-muted-foreground">Measurement settings</summary>
-          <div className="mt-2">
-            <KeyValue
-              rows={[
-                ["Type", indicator.observation.measurement.dtype],
-                ["Aggregation", indicator.observation.aggregation],
-                [
-                  "Window",
-                  indicator.observation.observation_window ??
-                    context.modelSnapshot.dynamical_model_spec?.time.step,
-                ],
-                ["Polarity", indicator.construct_polarity],
-                ...(likelihood
-                  ? ([
-                      ["Likelihood", likelihood.law.distribution],
-                      ["Standardized", likelihood.standardized ? "Yes" : "No"],
-                    ] as const)
-                  : []),
-              ]}
-            />
-          </div>
-        </details>
-      </Section>
-      {!hasSpecPlot && (
-        <>
-          <FlowSection
-            title="Reading distribution"
-            plot={model ? modelFlowPlots(model).indicators.get(id) : undefined}
-          />
-          <LawSections context={context} uses={ownLawUses(indicator)} />
-        </>
-      )}
-      {preparation && (
-        <Section title="Data preparation">
-          <Hint>{preparation.extraction.how_to_measure}</Hint>
-          <KeyValue
-            rows={[
-              ["Extraction", preparation.extraction.kind],
-              [
-                "Source columns",
-                (preparation.extraction.kind === "recorded"
-                  ? [
-                      preparation.extraction.value_column,
-                      preparation.extraction.anchor_column,
-                      preparation.extraction.support_start_column,
-                      preparation.extraction.support_end_column,
-                    ]
-                  : preparation.extraction.source_columns
-                ).join(", "),
-              ],
-              ...(preparation.extraction.kind === "computed"
-                ? [["Null filling", formatFillNull(preparation.extraction)] as const]
-                : []),
-            ]}
-          />
-        </Section>
-      )}
-
+      <SimulatedHistory context={context} id={id} kind="indicators" />
       {preparation && (
         <Section title="Observations" wide>
           <ObservationPlots modelSnapshot={context.modelSnapshot} id={id} />
@@ -130,7 +64,57 @@ export function IndicatorScope({
           </details>
         </Section>
       )}
-      <SimulatedHistory context={context} id={id} kind="indicators" />
+      {preparation && (
+        <Section title="Data preparation">
+          <Hint>{preparation.extraction.how_to_measure}</Hint>
+          <KeyValue
+            rows={[
+              ["Extraction", preparation.extraction.kind],
+              [
+                "Source columns",
+                (preparation.extraction.kind === "recorded"
+                  ? [
+                      preparation.extraction.value_column,
+                      preparation.extraction.anchor_column,
+                      preparation.extraction.support_start_column,
+                      preparation.extraction.support_end_column,
+                    ]
+                  : preparation.extraction.source_columns
+                ).join(", "),
+              ],
+              ...(preparation.extraction.kind === "computed"
+                ? [["Null filling", formatFillNull(preparation.extraction)] as const]
+                : []),
+            ]}
+          />
+        </Section>
+      )}
+      <Section title="Measurement">
+        <Reasoning value={indicator.reasoning} />
+        <details>
+          <summary className="cursor-pointer text-muted-foreground">Measurement settings</summary>
+          <div className="mt-2">
+            <KeyValue
+              rows={[
+                ["Type", indicator.observation.measurement.dtype],
+                ["Aggregation", indicator.observation.aggregation],
+                [
+                  "Window",
+                  indicator.observation.observation_window ??
+                    context.modelSnapshot.dynamical_model_spec?.time.step,
+                ],
+                ["Polarity", indicator.construct_polarity],
+                ...(likelihood
+                  ? ([
+                      ["Likelihood", likelihood.law.distribution],
+                      ["Standardized", likelihood.standardized ? "Yes" : "No"],
+                    ] as const)
+                  : []),
+              ]}
+            />
+          </div>
+        </details>
+      </Section>
     </>
   );
 }
