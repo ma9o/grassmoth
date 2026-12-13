@@ -124,25 +124,39 @@ function LogEntry({
   readonly children: ReactNode;
 }) {
   return (
-    <>
-      <p className="-indent-[2ch] pl-[2ch] [overflow-wrap:anywhere]">
-        <time className="text-muted-foreground" dateTime={timestamp} title={timestamp}>
+    <div
+      className={cn(
+        "border-l-2 py-0.5 pl-2.5",
+        tone === "warning" && "rounded-r-md border-amber-400/90 bg-amber-50/50 pr-2",
+        tone === "error" && "rounded-r-md border-destructive/80 bg-destructive/5 pr-2",
+        tone === "plain" && "border-border/80",
+      )}
+    >
+      <p className="m-0 leading-snug [overflow-wrap:anywhere]">
+        <time
+          className="text-muted-foreground/75 tabular-nums"
+          dateTime={timestamp}
+          title={timestamp}
+        >
           {`[${clockTime(timestamp)}]`}
         </time>{" "}
         <span
           className={cn(
-            tone === "warning" && "text-amber-700",
+            "font-medium",
+            tone === "warning" && "text-amber-800",
             tone === "error" && "text-destructive",
             tone === "plain" && "text-muted-foreground",
           )}
         >
           {`[${level}]`}
         </span>{" "}
-        <span className="font-medium">{`[${id}]`}</span>
-        {subject !== null && ` ${subject}`}
+        <span className="font-semibold text-foreground">{`[${id}]`}</span>
+        {subject !== null && <span className="text-muted-foreground">{` ${subject}`}</span>}
       </p>
-      <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</div>
-    </>
+      <div className="mt-0.5 leading-relaxed whitespace-pre-wrap text-foreground/90 [overflow-wrap:anywhere]">
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -232,7 +246,7 @@ function messageKey(message: ExecutionMessage, index: number): string {
 /** Render the server's ordered accumulator intact for both active and completed calls. */
 export function ActionLog({ messages }: { readonly messages: readonly ExecutionMessage[] }) {
   return (
-    <ol aria-label="Action messages" className="space-y-3 font-mono text-[10px]">
+    <ol aria-label="Action messages" className="space-y-2.5 font-mono text-[10.5px]">
       {messages.map((message, index) => (
         <li key={messageKey(message, index)}>
           <ExecutionEntry message={message} />

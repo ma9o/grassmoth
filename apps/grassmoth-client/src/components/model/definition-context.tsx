@@ -17,7 +17,10 @@ export function DefinitionContext({
   );
   if (selection.kind === "edge") {
     return (
-      <div aria-label="Edge connection" className="flex flex-wrap items-center gap-2 text-xs">
+      <div
+        aria-label="Edge connection"
+        className="flex flex-none flex-wrap items-center gap-1.5 rounded-md border border-border/70 bg-card/85 px-2.5 py-1 text-[11px]"
+      >
         {relationships.map((link, index) => (
           <Fragment key={link.selection.id}>
             {index > 0 && (
@@ -33,8 +36,8 @@ export function DefinitionContext({
   }
   if (selection.kind === "indicator") {
     return (
-      <div className="text-xs">
-        <p className="text-muted-foreground">
+      <div className="flex-none rounded-md border border-border/70 bg-card/85 px-2.5 py-1 text-[11px]">
+        <p className="m-0 text-muted-foreground">
           Indicator of{" "}
           {relationships.map((link) => (
             <Fragment key={link.selection.id}>{relationship(link)}</Fragment>

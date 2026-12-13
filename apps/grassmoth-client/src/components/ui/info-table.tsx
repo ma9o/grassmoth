@@ -2,7 +2,7 @@
 
 import { type ColumnDef, flexRender, type SortDirection } from "@tanstack/react-table";
 import { ChevronDown, ChevronsUpDown, ChevronUp, Search } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { StatTooltip } from "@/components/ui/stat-tooltip";
 import {
   Table,
@@ -115,21 +115,25 @@ export function InfoTable<TData>({
     isRowExpanded,
   });
 
+  const searchId = useId();
   const visibleItems = new Map(virtualItems.map((item) => [item.index, item]));
   return (
-    <div className="overflow-hidden rounded-md border">
+    <div className="overflow-hidden rounded-lg border border-border/80 bg-card">
       {enableFiltering && (
-        <div className="flex items-center gap-2 border-b px-3 py-1.5">
-          <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        <div className="flex items-center gap-2 border-b border-border/70 bg-surface-subtle/50 px-3 py-1.5">
+          <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <input
+            id={searchId}
+            name="table-search"
             type="text"
+            aria-label={`Search ${data.length} rows`}
             placeholder={`Search ${data.length} rows\u2026`}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            className="flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
           />
           {isFiltered && (
-            <span className="shrink-0 text-xs text-muted-foreground">
+            <span className="shrink-0 text-[11px] text-muted-foreground">
               {filteredCount} of {data.length}
             </span>
           )}

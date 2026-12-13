@@ -127,15 +127,18 @@ export function NodeEquations({
   return (
     <Section title="Equations" wide>
       {law && (
-        <div>
-          <span className="font-medium">{humanize(state.name)}</span>
+        <div className="rounded-md border border-border/65 bg-surface-subtle/80 px-2.5 py-2 leading-relaxed">
+          <span className="font-semibold text-foreground">{humanize(state.name)}</span>
           <StateLawText law={law} />
         </div>
       )}
       {formulas.map(({ key, label, operator, equation, standardized }) => (
-        <p key={key} className="leading-relaxed">
-          <span className="font-medium">{label}</span>
-          <span className="text-muted-foreground"> {operator}&nbsp;</span>
+        <p
+          key={key}
+          className="m-0 rounded-md border border-border/65 bg-surface-subtle/80 px-2.5 py-2 leading-relaxed"
+        >
+          <span className="font-semibold text-foreground">{label}</span>
+          <span className="font-mono text-muted-foreground"> {operator}&nbsp;</span>
           {equation ? (
             <Phrases equation={equation} />
           ) : (
@@ -144,16 +147,21 @@ export function NodeEquations({
           {standardized && <span className="text-muted-foreground"> · standardized</span>}
         </p>
       ))}
-      {state?.innovation_family === "student_t" && <p>Innovation family = Student t</p>}
+      {state?.innovation_family === "student_t" && (
+        <p className="m-0 text-[11px] text-muted-foreground">Innovation family = Student t</p>
+      )}
       {!law && formulas.length === 0 && state?.innovation_family !== "student_t" && (
         <Hint>No equation authored for this node.</Hint>
       )}
       {parameters.length > 0 && (
-        <div className="space-y-1 border-t border-border/60 pt-2">
+        <div className="space-y-1.5 border-t border-border/60 pt-2">
           {parameters.map((parameter) => (
-            <p key={parameter.id}>
-              {humanize(parameter.name)} <span className="text-muted-foreground">~&nbsp;</span>
-              <ParameterLawText law={parameterLaw(model, parameter)} />
+            <p key={parameter.id} className="m-0 leading-relaxed">
+              <span className="font-medium text-foreground">{humanize(parameter.name)}</span>{" "}
+              <span className="font-mono text-muted-foreground">~&nbsp;</span>
+              <span className="font-mono text-[10.5px]">
+                <ParameterLawText law={parameterLaw(model, parameter)} />
+              </span>
             </p>
           ))}
         </div>

@@ -78,13 +78,18 @@ export function ActionRecord({
   }
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex min-h-11 flex-none items-center gap-2 border-b px-3 py-1.5">
-        <h2 className="mr-auto text-xs font-semibold">Action record</h2>
+      <div className="flex min-h-10 flex-none items-center gap-2 border-b border-border/80 bg-surface-subtle/80 px-3.5 py-1">
+        <h2 className="mr-auto text-[12.5px] font-semibold tracking-[-0.01em] text-foreground">
+          Action record
+        </h2>
         {tick && <RecordHeading tick={tick} />}
         <PaneToggle title="action record" />
       </div>
       {/* Calls share the pane equally and scroll together only when they no longer fit. */}
-      <div key={tick?.record.seq} className="flex min-h-0 flex-1 flex-col divide-y overflow-y-auto">
+      <div
+        key={tick?.record.seq}
+        className="workbench-scroll flex min-h-0 flex-1 flex-col divide-y divide-border/80 overflow-y-auto"
+      >
         {tick ? (
           <div className="flex min-h-64 flex-1 flex-col">
             <CallSections>

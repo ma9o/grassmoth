@@ -49,12 +49,16 @@ export function Section({
     <section
       aria-label={title}
       data-wide={wide || undefined}
-      className="flex min-w-0 flex-none flex-col gap-2 border-t border-border pt-2"
+      className="flex min-w-0 flex-none flex-col gap-2 rounded-lg border border-border/80 bg-card px-3 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
     >
-      <div className="flex flex-none items-center justify-between gap-2">
-        <span className="text-xs font-semibold">{title}</span>
+      <div className="flex flex-none items-center justify-between gap-2 border-b border-border/55 pb-1.5">
+        <span className="text-[11.5px] font-semibold tracking-[-0.01em] text-foreground">
+          {title}
+        </span>
       </div>
-      <div className="flex min-h-0 flex-col gap-2 pb-1 text-[11.5px]">{children}</div>
+      <div className="workbench-scroll flex min-h-0 flex-col gap-2 pb-0.5 text-[11.5px]">
+        {children}
+      </div>
     </section>
   );
 }
@@ -73,21 +77,25 @@ export function RecordSection({
   readonly pinned?: ReactNode;
 }) {
   return (
-    <section {...props} className="flex min-h-0 min-w-0 flex-col gap-2 pt-2">
-      <h3 className="px-3 text-xs font-semibold">{title}</h3>
-      {pinned !== undefined && <div className="px-3">{pinned}</div>}
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 pb-3">{children}</div>
+    <section {...props} className="flex min-h-0 min-w-0 flex-col gap-2 pt-2.5">
+      <h3 className="px-3.5 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+        {title}
+      </h3>
+      {pinned !== undefined && <div className="px-3.5">{pinned}</div>}
+      <div className="workbench-scroll min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 pb-3">
+        {children}
+      </div>
     </section>
   );
 }
 
 export function KeyValue({ rows }: { readonly rows: readonly (readonly [string, ReactNode])[] }) {
   return (
-    <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 text-[11px]">
+    <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[11px]">
       {rows.map(([key, value]) => (
         <div key={key} className="contents">
           <dt className="text-muted-foreground">{key}</dt>
-          <dd className="m-0 min-w-0">{value}</dd>
+          <dd className="m-0 min-w-0 tabular-nums text-foreground/95">{value}</dd>
         </div>
       ))}
     </dl>
@@ -150,7 +158,7 @@ export function OwnerLink({
     <button
       type="button"
       onClick={onClick}
-      className="cursor-pointer text-left text-pretty underline underline-offset-[3px] hover:text-muted-foreground"
+      className="cursor-pointer text-left font-medium text-pretty text-foreground underline decoration-border underline-offset-[3px] transition-colors hover:text-primary hover:decoration-foreground"
     >
       {children}
     </button>

@@ -170,9 +170,11 @@ export function SimulationHistory({
 export function ObservationPlots({
   modelSnapshot,
   id,
+  noteInDialogOnly = false,
 }: {
   readonly modelSnapshot: ModelSnapshot;
   readonly id: IndicatorId;
+  readonly noteInDialogOnly?: boolean;
 }) {
   const history = useObservationHistory(modelSnapshot, id);
   if (history.error) return <Hint issue>{history.error.message}</Hint>;
@@ -196,8 +198,9 @@ export function ObservationPlots({
     <>
       <ChartFigure
         title="Prepared observations"
-        height={150}
+        height={130}
         note="Every prepared observation at its actual time. Horizontal marks show measurement windows, not persistence between observations."
+        noteInDialogOnly={noteInDialogOnly}
         {...(span ? { timeline: span } : {})}
       >
         {(view) => (
@@ -258,7 +261,7 @@ export function EmpiricalPlot({
   const values = readNumericalArray(points.values).values;
   const probabilities = readNumericalArray(points.probabilities).values;
   return (
-    <ChartFigure title="Empirical distribution" legend={xLabel} height={120}>
+    <ChartFigure title="Empirical distribution" legend={xLabel} height={102}>
       {(view) => (
         <DistributionChart
           label={`${label}: empirical distribution`}

@@ -107,7 +107,7 @@ function DistributionGlyphSection({
     <Section title={glyph.label} wide>
       <SpecLawChart
         law={glyph.law}
-        width={368}
+        width={330}
         height={112}
         detail
         showLabel={glyph.law.label !== glyph.label}
@@ -147,8 +147,8 @@ function ResponseGlyphSection({
             </p>
             <ResponseChart
               slice={slice}
-              width={368}
-              height={136}
+              width={330}
+              height={132}
               output={glyph.output}
               detail
               reading={reading}

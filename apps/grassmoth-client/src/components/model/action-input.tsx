@@ -6,10 +6,11 @@ import {
   readNumericalArray,
   type TimelineRevision,
 } from "@grassmoth/api-types";
-import { Ellipsis } from "lucide-react";
+import { ChevronRight, Ellipsis } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { timelineTickLabel } from "@/lib/model-asset/timeline-presentation";
+import { cn } from "@/lib/utils";
 import { ACTION_STYLE, ActionMark } from "./action-mark";
 import { Hint, RecordSection } from "./scope-primitives";
 
@@ -145,7 +146,7 @@ function SourceChip({
         event.preventDefault();
         sources.select(call.record.seq);
       }}
-      className="inline-flex flex-none items-center gap-1 rounded-md border bg-card px-1.5 py-0.5 align-middle text-foreground shadow-xs outline-none hover:border-slate-400 focus-visible:ring-2 focus-visible:ring-ring"
+      className="inline-flex flex-none items-center gap-1 rounded-md border border-border/90 bg-surface-subtle/75 px-1.5 py-0.5 align-middle text-foreground shadow-[0_1px_1px_rgba(15,23,42,0.03)] transition-colors outline-none hover:border-slate-400 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring"
     >
       <ActionMark icon={style.icon} color={style.color} size={12} />
       {call.commit_id.slice(0, 7)}
@@ -192,29 +193,40 @@ function InputGroup({
     () => depth > 0 && calls.length === 0 && JSON.stringify(value).length <= OPEN_UP_TO_CHARACTERS,
   );
   return (
-    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer truncate rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <span className="text-muted-foreground">{name}</span>
-        {calls.length > 0 ? (
-          <span className="ml-1.5">
-            <SourceChips calls={calls} sources={sources} />
+    <div>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+          className="group flex min-w-0 cursor-pointer items-center gap-1 truncate rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ChevronRight
+            className={cn(
+              "size-3 flex-none text-muted-foreground/80 transition-transform group-hover:text-foreground",
+              open && "rotate-90",
+            )}
+            aria-hidden="true"
+          />
+          <span className="flex-none text-muted-foreground group-hover:text-foreground">
+            {name}
           </span>
-        ) : (
-          !open && (
-            <span className="ml-2 text-muted-foreground/70">
+          {calls.length === 0 && !open && (
+            <span className="ml-1 truncate text-muted-foreground/75">
               {isList(value)
                 ? `${entries.length} ${entries.length === 1 ? "item" : "items"}`
                 : entries.map(([key]) => key).join(", ")}
             </span>
-          )
-        )}
-      </summary>
+          )}
+        </button>
+        {calls.length > 0 && <SourceChips calls={calls} sources={sources} />}
+      </div>
       {open && (
-        <div className="mt-1 ml-1 border-l pl-3">
+        <div className="mt-1.5 ml-1.5 border-l border-border/80 pl-3">
           <InputFields entries={entries} sources={sources} depth={depth + 1} />
         </div>
       )}
-    </details>
+    </div>
   );
 }
 
@@ -267,7 +279,7 @@ function InputFields({
   readonly depth: number;
 }) {
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       {entries.map(([name, value]) => (
         <InputField key={name} name={name} value={value} sources={sources} depth={depth} />
       ))}
@@ -299,12 +311,12 @@ export function ActionInput({
       title="Input"
       aria-label="Action input"
       pinned={
-        <div className="max-h-[8lh] overflow-y-auto font-mono text-[10px]">
+        <div className="workbench-scroll max-h-[8lh] overflow-y-auto rounded-md border border-border/65 bg-surface-subtle/75 px-2.5 py-1.5 font-mono text-[10.5px]">
           <InputField name="reasoning" value={request.reasoning} sources={sources} depth={0} />
         </div>
       }
     >
-      <div className="font-mono text-[10px]">
+      <div className="font-mono text-[10.5px]">
         <InputFields entries={entriesOf(request.input)} sources={sources} depth={0} />
       </div>
     </RecordSection>

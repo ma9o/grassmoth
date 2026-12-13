@@ -195,5 +195,13 @@ export function PPCWarningsTable({
   const rows = buildRows(warnings, testStats, overlays, indicators);
   if (rows.length === 0) return null;
 
-  return <InfoTable columns={columns} data={rows} estimateRowHeight={80} sorting={false} />;
+  return (
+    <InfoTable
+      columns={columns}
+      data={rows}
+      estimateRowHeight={80}
+      sorting={false}
+      filtering={rows.length > 1}
+    />
+  );
 }

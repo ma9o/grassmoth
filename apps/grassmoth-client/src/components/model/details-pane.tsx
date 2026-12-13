@@ -1,4 +1,9 @@
+"use client";
+
 import type { TimelineRevision } from "@grassmoth/api-types";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CHART_COLORS, cssColor } from "@/components/charts/chart-tokens";
 import { Button } from "@/components/ui/button";
 import { type EntityPresentation, resolveEntity } from "@/lib/model-asset/entities";
 import type { ScopeContext } from "@/lib/model-asset/scope";
@@ -182,7 +187,81 @@ function detailsTitle(
  * column flexbox keeps the width of one. The equations take the width that leaves.
  */
 const SCOPE =
-  "flex min-h-0 flex-1 flex-row flex-wrap content-start items-start gap-x-3 gap-y-[18px] overflow-x-auto pb-2 [writing-mode:vertical-lr] [&>*]:[writing-mode:horizontal-tb] [&>section]:max-h-full [&>section]:w-[280px] [&>section[data-wide]]:w-[400px] [&>section>div:last-child]:overflow-auto";
+  "workbench-scroll flex min-h-0 flex-1 flex-row flex-wrap content-start items-start gap-x-2.5 gap-y-3 overflow-x-auto pb-1.5 [writing-mode:vertical-lr] [&>*]:[writing-mode:horizontal-tb] [&>section]:max-h-full [&>section]:w-[260px] [&>section[data-wide]]:w-[356px] [&>section>div:last-child]:overflow-auto";
+
+function ScopeLegendBar({
+  step,
+  hasDataDiff,
+  hasSelection,
+}: {
+  readonly step: string | null;
+  readonly hasDataDiff: boolean;
+  readonly hasSelection: boolean;
+}) {
+  if (hasSelection) return null;
+  if (hasDataDiff) {
+    return (
+      <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border/70 bg-card/85 px-2.5 py-1 text-[10.5px] text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className="size-2 rounded-full"
+            style={{ background: cssColor(CHART_COLORS.observed) }}
+          />
+          Observations sit above replicates
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className="h-0.5 w-3 rounded-full"
+            style={{ background: cssColor(CHART_COLORS.replicate) }}
+          />
+          Replicates
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <span>Changed points:</span>
+          <span style={{ color: cssColor(CHART_COLORS.added) }}>added</span>
+          <span style={{ color: cssColor(CHART_COLORS.removed) }}>removed</span>
+          <span style={{ color: cssColor(CHART_COLORS.revised) }}>revised</span>
+        </span>
+      </div>
+    );
+  }
+  if (step === "prepare_data") {
+    return (
+      <p className="m-0 flex-none rounded-md border border-border/70 bg-card/85 px-2.5 py-1 text-[10.5px] text-muted-foreground">
+        Every prepared observation at its actual time. Horizontal marks show measurement windows,
+        not persistence between observations.
+      </p>
+    );
+  }
+  return null;
+}
+
+function useHorizontalOverflow() {
+  const [element, setElement] = useState<HTMLDivElement | null>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  useEffect(() => {
+    if (!element) return;
+    const update = () => {
+      const left = element.scrollLeft > 4;
+      const right = element.scrollLeft + element.clientWidth < element.scrollWidth - 4;
+      setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+    };
+    update();
+    element.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => {
+      element.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [element]);
+  const nudge = (delta: number) => {
+    element?.scrollBy({ left: delta, behavior: "smooth" });
+  };
+  return [setElement, edges, nudge] as const;
+}
 
 /**
  * Selecting any DAG node shows its local equations, specification plots, and entity details across
@@ -232,13 +311,17 @@ export function DetailsPane({
   const specSections = showSpec ? (
     <SpecSections context={context} selection={selection} plots={plots} />
   ) : null;
+  const scopeKey = selection ? glyphKey(selection) : tick?.record.seq;
+  const [setScopeRef, edges, nudge] = useHorizontalOverflow();
   return (
     <section
       aria-label="Model details"
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-card"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/90 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
     >
-      <div className="flex min-h-11 flex-none items-center gap-2 border-b px-3 py-1.5 text-xs">
-        <h2 className="min-w-0 flex-1 font-semibold">{detailsTitle(selection, entity)}</h2>
+      <div className="flex min-h-10 flex-none items-center gap-2 border-b border-border/80 bg-surface-subtle/80 px-3.5 py-1 text-xs">
+        <h2 className="min-w-0 flex-1 truncate text-[12.5px] font-semibold tracking-[-0.01em] text-foreground">
+          {detailsTitle(selection, entity)}
+        </h2>
         {selection && (
           <Button
             type="button"
@@ -246,27 +329,59 @@ export function DetailsPane({
             variant="ghost"
             aria-label="Show model state"
             onClick={() => context.select(null)}
+            className="text-muted-foreground hover:text-foreground"
           >
-            ×
+            <X className="size-3.5" aria-hidden="true" />
           </Button>
         )}
         <PaneToggle title="model state" />
       </div>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 p-3">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-2 bg-surface-subtle/45 p-2.5">
         {related && <DefinitionContext entity={related} onSelect={context.select} />}
-        <div key={selection ? glyphKey(selection) : tick?.record.seq} className={SCOPE}>
-          {!loading && model && selection && entity && (
-            <NodeEquations model={model} entities={context.entities} selection={selection} />
+        <ScopeLegendBar
+          step={step}
+          hasDataDiff={context.dataDiff !== null}
+          hasSelection={selection !== null}
+        />
+        <div className="relative flex min-h-0 min-w-0 flex-1">
+          <div ref={setScopeRef} key={scopeKey} className={SCOPE}>
+            {!loading && model && selection && entity && (
+              <NodeEquations model={model} entities={context.entities} selection={selection} />
+            )}
+            {!actionFirst && specSections}
+            <DetailsContent
+              selection={selection}
+              entity={entity}
+              context={context}
+              loading={loading}
+              tick={tick}
+            />
+            {actionFirst && specSections}
+          </div>
+          {edges.left && (
+            <div className="pointer-events-none absolute inset-y-0 left-0 flex w-9 items-center justify-start bg-gradient-to-r from-surface-subtle via-surface-subtle/75 to-transparent pl-0.5">
+              <button
+                type="button"
+                aria-label="Scroll details left"
+                onClick={() => nudge(-340)}
+                className="pointer-events-auto flex size-6 cursor-pointer items-center justify-center rounded-full border border-border/90 bg-card/95 text-muted-foreground shadow-xs transition-colors hover:text-foreground"
+              >
+                <ChevronLeft className="size-3.5" aria-hidden="true" />
+              </button>
+            </div>
           )}
-          {!actionFirst && specSections}
-          <DetailsContent
-            selection={selection}
-            entity={entity}
-            context={context}
-            loading={loading}
-            tick={tick}
-          />
-          {actionFirst && specSections}
+          {edges.right && (
+            <div className="pointer-events-none absolute inset-y-0 right-0 flex w-9 items-center justify-end bg-gradient-to-l from-surface-subtle via-surface-subtle/75 to-transparent pr-0.5">
+              <button
+                type="button"
+                aria-label="Scroll details right"
+                onClick={() => nudge(340)}
+                className="pointer-events-auto flex size-6 cursor-pointer items-center justify-center rounded-full border border-border/90 bg-card/95 text-muted-foreground shadow-xs transition-colors hover:text-foreground"
+              >
+                <ChevronRight className="size-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </section>

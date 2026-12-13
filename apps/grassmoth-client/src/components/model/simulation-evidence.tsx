@@ -41,7 +41,7 @@ function Choice({
       type="button"
       aria-pressed={pressed}
       onClick={onClick}
-      className="rounded border px-2 py-1 text-[10.5px] aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background"
+      className="cursor-pointer rounded-[5px] px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.08)]"
     >
       {children}
     </button>
@@ -63,30 +63,32 @@ function SimulationControls({
   const page = view.mode === "all" ? total : view.mode;
   return (
     <div
-      className="flex flex-wrap items-center gap-x-4 gap-y-2"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1.5"
       role="group"
       aria-label="Shown draws"
     >
-      <div className="flex flex-wrap items-center gap-1">
-        <span className="mr-1 text-[10px] uppercase tracking-wide text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
           Draws
         </span>
-        {(["all", 24, 1] as const).map((mode) => (
-          <Choice
-            key={mode}
-            pressed={view.mode === mode}
-            onClick={() => onChange({ ...view, mode, start: 0 })}
-          >
-            {drawModeLabel(mode, total)}
-          </Choice>
-        ))}
+        <div className="inline-flex items-center rounded-md border border-border/80 bg-surface-subtle p-0.5">
+          {(["all", 24, 1] as const).map((mode) => (
+            <Choice
+              key={mode}
+              pressed={view.mode === mode}
+              onClick={() => onChange({ ...view, mode, start: 0 })}
+            >
+              {drawModeLabel(mode, total)}
+            </Choice>
+          ))}
+        </div>
         {view.mode !== "all" && (
-          <span className="flex items-center gap-1 text-[10.5px]">
+          <span className="flex items-center gap-1 font-mono text-[10.5px] tabular-nums text-muted-foreground">
             <button
               type="button"
               aria-label="Previous draws"
               disabled={view.start === 0}
-              className="px-1 disabled:opacity-30"
+              className="cursor-pointer rounded px-1 hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-30"
               onClick={() => onChange({ ...view, start: Math.max(0, view.start - page) })}
             >
               ←
@@ -97,7 +99,7 @@ function SimulationControls({
               type="button"
               aria-label="Next draws"
               disabled={view.start + page >= total}
-              className="px-1 disabled:opacity-30"
+              className="cursor-pointer rounded px-1 hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-30"
               onClick={() => onChange({ ...view, start: view.start + page })}
             >
               →
@@ -106,25 +108,27 @@ function SimulationControls({
         )}
       </div>
       {paired && (
-        <div className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 text-[10px] uppercase tracking-wide text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
             Arms
           </span>
-          {(
-            [
-              ["both", "Both"],
-              ["reference", "Reference"],
-              ["intervened", "Intervened"],
-            ] as const
-          ).map(([arms, label]) => (
-            <Choice
-              key={arms}
-              pressed={view.arms === arms}
-              onClick={() => onChange({ ...view, arms })}
-            >
-              {label}
-            </Choice>
-          ))}
+          <div className="inline-flex items-center rounded-md border border-border/80 bg-surface-subtle p-0.5">
+            {(
+              [
+                ["both", "Both"],
+                ["reference", "Reference"],
+                ["intervened", "Intervened"],
+              ] as const
+            ).map(([arms, label]) => (
+              <Choice
+                key={arms}
+                pressed={view.arms === arms}
+                onClick={() => onChange({ ...view, arms })}
+              >
+                {label}
+              </Choice>
+            ))}
+          </div>
         </div>
       )}
     </div>
@@ -227,7 +231,7 @@ export function SimulationEvidence({ context }: { readonly context: ScopeContext
         )}
       </Section>
       <Section title="States" wide>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-2.5">
           {report.evidence.state_ids
             .filter((id) => id !== simulatedOutcome)
             .map((id) => (
@@ -237,13 +241,13 @@ export function SimulationEvidence({ context }: { readonly context: ScopeContext
                 id={id}
                 kind="states"
                 title={names.get(id) ?? id}
-                height={110}
+                height={96}
               />
             ))}
         </div>
       </Section>
       <Section title="Simulated observations" wide>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-2.5">
           {report.evidence.observation_layout.variables.map((variable) => (
             <SimulationHistory
               key={variable.id}
@@ -251,7 +255,7 @@ export function SimulationEvidence({ context }: { readonly context: ScopeContext
               id={variable.id}
               kind="indicators"
               title={humanize(variable.name)}
-              height={110}
+              height={96}
             />
           ))}
         </div>
