@@ -70,6 +70,7 @@ function VariableComparison({ variable }: { readonly variable: DataVariableView 
           warnings={checks.findings}
           testStats={checks.test_stats}
           overlays={checks.overlays}
+          showOverlay={false}
         />
       )}
       <table

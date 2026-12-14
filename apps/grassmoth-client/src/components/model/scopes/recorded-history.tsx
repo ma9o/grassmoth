@@ -1,16 +1,10 @@
-import type {
-  EmpiricalDistribution,
-  IndicatorEmpiricalProfile,
-  IndicatorId,
-  ModelSnapshot,
-} from "@grassmoth/api-types";
+import type { EmpiricalDistribution, IndicatorId, ModelSnapshot } from "@grassmoth/api-types";
 import { readNumericalArray } from "@grassmoth/api-types";
 import { ChartFigure } from "@/components/charts/chart-figure";
 import { CHART_COLORS, chainColor, cssColor } from "@/components/charts/chart-tokens";
 import { DistributionChart } from "@/components/charts/distribution-chart";
 import { type DrawLayer, DrawsChart } from "@/components/charts/draws-chart";
 import { type Domain, extentOf } from "@/components/charts/plot-geometry";
-import { ProfileStrip } from "@/components/charts/profile-strip";
 import { type ArmChoice, effectLayers, pathLayers } from "@/components/charts/series-adapters";
 import {
   ALL_DRAWS,
@@ -20,7 +14,6 @@ import {
 } from "@/lib/hooks/use-visuals";
 import { presentEntries } from "@/lib/model-accessors";
 import type { PathSeriesView } from "@/lib/model-asset/result-values";
-import type { ValueScale } from "@/lib/model-asset/value-scale";
 import { Hint } from "../scope-primitives";
 
 function ArmLegend({
@@ -218,29 +211,6 @@ export function ObservationPlots({
         <EmpiricalPlot points={data.empirical} label={data.label} xLabel="Observed value" />
       )}
     </>
-  );
-}
-
-/** The prepared values' profile, with every observation once the history has loaded. */
-export function ObservedProfile({
-  modelSnapshot,
-  id,
-  profile,
-  scale,
-}: {
-  readonly modelSnapshot: ModelSnapshot;
-  readonly id: IndicatorId;
-  readonly profile: IndicatorEmpiricalProfile;
-  readonly scale: ValueScale;
-}) {
-  const history = useObservationHistory(modelSnapshot, id);
-  return (
-    <ProfileStrip
-      profile={profile}
-      values={history.data?.values ?? []}
-      label={history.data?.label ?? "Prepared values"}
-      scale={scale}
-    />
   );
 }
 

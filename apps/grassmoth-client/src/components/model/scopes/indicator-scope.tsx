@@ -1,4 +1,5 @@
-import type { IndicatorId } from "@grassmoth/api-types";
+import type { IndicatorAudit, IndicatorId, IndicatorSpec } from "@grassmoth/api-types";
+import { Check } from "lucide-react";
 import { indicatorPresentation } from "@/lib/model-asset/inspector";
 import type { ScopeContext } from "@/lib/model-asset/scope";
 import { formatFillNull, humanize } from "@/lib/model-asset/selection";
@@ -6,7 +7,66 @@ import { measurementScale } from "@/lib/model-asset/value-scale";
 import { Hint, KeyValue, Section, StatusIcon } from "../scope-primitives";
 import { SimulatedHistory } from "./law-sections";
 import { Reasoning } from "./reasoning";
-import { ObservationPlots, ObservedProfile } from "./recorded-history";
+import { ObservationPlots } from "./recorded-history";
+
+function ValidationBlock({
+  audit,
+  findings,
+}: {
+  readonly audit: IndicatorAudit;
+  readonly findings: IndicatorAudit["findings"];
+}) {
+  const passedCount = audit.findings.filter(
+    (finding) => finding.kind === "evaluated" && finding.outcome === "passed",
+  ).length;
+  return (
+    <div className="space-y-1.5">
+      {findings.map((finding) => (
+        <div key={finding.code} className="flex items-start gap-1.5">
+          <StatusIcon status={finding.kind === "evaluated" ? finding.outcome : "not_evaluated"} />
+          <Hint issue>{finding.kind === "evaluated" ? finding.evidence : finding.detail}</Hint>
+        </div>
+      ))}
+      {passedCount > 0 && (
+        <details>
+          <summary className="flex cursor-pointer items-center gap-1.5 text-[10.5px] text-muted-foreground hover:text-foreground">
+            <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+            <span>
+              {passedCount} {passedCount === 1 ? "check" : "checks"} passed
+            </span>
+          </summary>
+          <ul className="mt-1.5 space-y-1 pl-1">
+            {audit.findings.map((finding) => (
+              <li key={finding.code} className="flex items-center gap-1.5 text-[11px]">
+                <StatusIcon
+                  status={finding.kind === "evaluated" ? finding.outcome : "not_evaluated"}
+                />
+                <span>{humanize(finding.code)}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function measurementMetaLine(
+  indicator: IndicatorSpec,
+  step: string | null | undefined,
+  standardized: boolean,
+): string {
+  const windowLabel = indicator.observation.observation_window ?? step;
+  return [
+    indicator.observation.measurement.dtype,
+    indicator.observation.aggregation,
+    windowLabel,
+    indicator.construct_polarity,
+    standardized ? "standardized" : null,
+  ]
+    .flatMap((part) => (part ? [part] : []))
+    .join(" · ");
+}
 
 export function IndicatorScope({
   context,
@@ -22,102 +82,54 @@ export function IndicatorScope({
   const preparation = metadata?.preparation.variables.find(
     (variable) => variable.observation.id === id,
   );
-  const empirical = context.modelSnapshot.profile?.indicators[id]?.profile;
   const scale = measurementScale(indicator.observation.measurement);
+  const metaLine = measurementMetaLine(
+    indicator,
+    context.modelSnapshot.dynamical_model_spec?.time.step,
+    likelihood?.standardized === true,
+  );
   return (
     <>
       <SimulatedHistory context={context} id={id} kind="indicators" />
-      {preparation && (
-        <Section title="Observations" wide>
-          <ObservationPlots modelSnapshot={context.modelSnapshot} id={id} />
-          {empirical && (
-            <ObservedProfile
-              modelSnapshot={context.modelSnapshot}
-              id={id}
-              profile={empirical}
-              scale={scale}
-            />
-          )}
-        </Section>
-      )}
-      {audit && (
-        <Section title="Validation">
-          {findings.map((finding) => (
-            <div key={finding.code} className="flex items-start gap-2">
-              <StatusIcon
-                status={finding.kind === "evaluated" ? finding.outcome : "not_evaluated"}
-              />
-              <Hint issue>{finding.kind === "evaluated" ? finding.evidence : finding.detail}</Hint>
-            </div>
-          ))}
-          <details>
-            <summary className="cursor-pointer text-muted-foreground">All checks</summary>
-            <ul className="mt-2 space-y-2">
-              {audit.findings.map((finding) => (
-                <li key={finding.code} className="flex items-center gap-2">
-                  <StatusIcon
-                    status={finding.kind === "evaluated" ? finding.outcome : "not_evaluated"}
-                  />
-                  <span>{humanize(finding.code)}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        </Section>
-      )}
-      {preparation && (
-        <Section title="Data preparation">
-          <Hint>{preparation.extraction.how_to_measure}</Hint>
-          <KeyValue
-            rows={[
-              ["Extraction", preparation.extraction.kind],
-              [
-                "Source columns",
-                (preparation.extraction.kind === "recorded"
-                  ? [
-                      preparation.extraction.value_column,
-                      preparation.extraction.anchor_column,
-                      preparation.extraction.support_start_column,
-                      preparation.extraction.support_end_column,
-                    ]
-                  : preparation.extraction.source_columns
-                ).join(", "),
-              ],
-              ...(preparation.extraction.kind === "computed"
-                ? [["Null filling", formatFillNull(preparation.extraction)] as const]
-                : []),
-            ]}
-          />
+      {(preparation !== undefined || audit !== null) && (
+        <Section title="Observations" wide={preparation !== undefined}>
+          {audit && <ValidationBlock audit={audit} findings={findings} />}
+          {preparation && <ObservationPlots modelSnapshot={context.modelSnapshot} id={id} />}
         </Section>
       )}
       <Section title="Measurement">
+        <p className="m-0 font-mono text-[10px] text-muted-foreground">{metaLine}</p>
+        {scale.kind === "levels" && (
+          <p className="m-0 text-[10.5px] text-muted-foreground">
+            Levels: {scale.labels.join(", ")}
+          </p>
+        )}
         <Reasoning value={indicator.reasoning} />
-        <details>
-          <summary className="cursor-pointer text-muted-foreground">Measurement settings</summary>
-          <div className="mt-2">
+        {preparation && (
+          <div className="space-y-1.5 border-t border-border/50 pt-1.5">
+            <Hint>{preparation.extraction.how_to_measure}</Hint>
             <KeyValue
               rows={[
-                ["Type", indicator.observation.measurement.dtype],
-                ...(scale.kind === "levels"
-                  ? ([["Levels", scale.labels.join(", ")]] as const)
-                  : []),
-                ["Aggregation", indicator.observation.aggregation],
+                ["Extraction", preparation.extraction.kind],
                 [
-                  "Window",
-                  indicator.observation.observation_window ??
-                    context.modelSnapshot.dynamical_model_spec?.time.step,
+                  "Source",
+                  (preparation.extraction.kind === "recorded"
+                    ? [
+                        preparation.extraction.value_column,
+                        preparation.extraction.anchor_column,
+                        preparation.extraction.support_start_column,
+                        preparation.extraction.support_end_column,
+                      ]
+                    : preparation.extraction.source_columns
+                  ).join(", "),
                 ],
-                ["Polarity", indicator.construct_polarity],
-                ...(likelihood
-                  ? ([
-                      ["Likelihood", likelihood.law.distribution],
-                      ["Standardized", likelihood.standardized ? "Yes" : "No"],
-                    ] as const)
+                ...(preparation.extraction.kind === "computed"
+                  ? [["Null filling", formatFillNull(preparation.extraction)] as const]
                   : []),
               ]}
             />
           </div>
-        </details>
+        )}
       </Section>
     </>
   );

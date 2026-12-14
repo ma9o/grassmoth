@@ -5,6 +5,7 @@ import { DrawsChart } from "@/components/charts/draws-chart";
 import { extentOf } from "@/components/charts/plot-geometry";
 import { ResponseChart, SpecLawChart } from "@/components/charts/spec-chart";
 import { coefficientUses } from "@/lib/model-accessors";
+import { mechanismEquation, readingLine } from "@/lib/model-asset/equations";
 import { ownLawUses } from "@/lib/model-asset/laws";
 import type { ScopeContext } from "@/lib/model-asset/scope";
 import type { EntitySelection } from "@/lib/model-asset/selection";
@@ -16,7 +17,8 @@ import {
 } from "@/lib/model-asset/spec-plots";
 import type { StateTrajectory } from "@/lib/model-asset/spec-trajectories";
 import { formatScaleValue, levelCodebook } from "@/lib/model-asset/value-scale";
-import { Hint, KeyValue, Section } from "../scope-primitives";
+import { InlineFormula, StateExtraFormulas } from "../node-equations";
+import { Hint, Section } from "../scope-primitives";
 import { ParameterLawSections } from "./law-sections";
 
 type DistributionGlyph = Extract<SpecGlyph, { kind: "distribution" }>;
@@ -109,26 +111,52 @@ function fixedPointValue(glyph: DistributionGlyph): number | null {
   return curve.length === 0 && atoms !== null && atoms[0] === atoms[1] ? atoms[0] : null;
 }
 
-function fixedStateRows(glyphs: readonly DistributionGlyph[]) {
-  const rows: (readonly [string, string])[] = [];
-  for (const glyph of glyphs) {
-    const value = fixedPointValue(glyph);
-    if (value === null) return null;
-    const label = glyph.label === "Initial law" ? "Initial" : glyph.label;
-    rows.push([label, `${formatScaleValue(value, glyph.law.scale)} (deterministic)`]);
-  }
-  return rows;
+function deterministicStateSummary(glyphs: readonly SpecGlyph[]): string | null {
+  const dists = glyphs.filter((glyph): glyph is DistributionGlyph => glyph.kind === "distribution");
+  if (dists.length === 0) return null;
+  const values = dists.map((glyph) => ({ glyph, value: fixedPointValue(glyph) }));
+  if (values.some((item) => item.value === null)) return null;
+  const initial = values.find((item) => item.glyph.label === "Initial law");
+  return initial?.value == null
+    ? "deterministic"
+    : `deterministic · initial ${formatScaleValue(initial.value, initial.glyph.law.scale)}`;
 }
 
-function StateLawsSection({ glyphs }: { readonly glyphs: readonly DistributionGlyph[] }) {
+/** Summarize a purely deterministic state or constant mechanism for inline display in the header. */
+export function inlineSpecSummary(
+  plots: SpecPlots | null,
+  selection: EntitySelection | null,
+): string | null {
+  if (!plots || !selection) return null;
+  const glyphs = plotsForSelection(plots, selection);
+  const hasGlyph = selection.kind !== "indicator" && selection.glyph !== undefined;
+  if (selection.kind === "construct" && !hasGlyph) return deterministicStateSummary(glyphs);
+  if (!hasGlyph) return null;
+  const response = glyphs.find((glyph): glyph is ResponseGlyph => glyph.kind === "response");
+  const constant = response ? constantResponseValue(response) : null;
+  return response && constant !== null ? `constant ${constant} ${response.units}` : null;
+}
+
+function StateLawsSection({
+  context,
+  construct,
+  glyphs,
+}: {
+  readonly context: ScopeContext;
+  readonly construct: ConstructSpec;
+  readonly glyphs: readonly DistributionGlyph[];
+}) {
   if (glyphs.length === 0) return null;
-  const fixedRows = fixedStateRows(glyphs);
-  if (fixedRows) {
-    return (
+  // Purely deterministic states (e.g. Delta(0)) show inline in the header instead of a card.
+  if (glyphs.every((glyph) => fixedPointValue(glyph) !== null)) {
+    const hasExtras =
+      construct.innovation_family === "student_t" ||
+      construct.coefficients.some((c) => c.value === null || c.construct_ids.length > 0);
+    return hasExtras ? (
       <Section title="State laws">
-        <KeyValue rows={fixedRows} />
+        <StateExtraFormulas state={construct} entities={context.entities} />
       </Section>
-    );
+    ) : null;
   }
   const hasEnvelope = glyphs.some((glyph) => hasDistributionEnvelope(glyph));
   const retainedEnvelope = glyphs.some((glyph) => hasDistributionEnvelope(glyph) && glyph.retained);
@@ -149,15 +177,34 @@ function StateLawsSection({ glyphs }: { readonly glyphs: readonly DistributionGl
         ))}
       </div>
       {hasEnvelope && <EnvelopeLegend retained={retainedEnvelope} />}
+      <StateExtraFormulas state={construct} entities={context.entities} />
     </Section>
   );
 }
 
-function DistributionGlyphSection({ glyph }: { readonly glyph: DistributionGlyph }) {
+function DistributionGlyphSection({
+  context,
+  glyph,
+}: {
+  readonly context: ScopeContext;
+  readonly glyph: DistributionGlyph;
+}) {
   const codebook = levelCodebook(glyph.law.scale);
+  const indicator =
+    glyph.selection.kind === "indicator"
+      ? context.entities.indicatorById.get(glyph.selection.id)
+      : undefined;
+  const formula = indicator ? readingLine(context.entities, indicator).law : null;
   const title = glyph.selection.kind === "indicator" ? "Conditional law" : glyph.label;
   return (
     <Section title={title} wide>
+      {indicator && (
+        <InlineFormula
+          operator="~"
+          equation={formula}
+          standardized={indicator.likelihood?.standardized === true}
+        />
+      )}
       <SpecLawChart
         law={glyph.law}
         width={306}
@@ -187,21 +234,38 @@ function outputTimeBadge(note: string): string | null {
   return match?.[1] ?? null;
 }
 
-function ResponseGlyphSection({ glyph }: { readonly glyph: ResponseGlyph }) {
-  const constantValue = constantResponseValue(glyph);
-  if (constantValue !== null) {
-    return (
-      <Section title="Output">
-        <KeyValue rows={[["Constant", `${constantValue} · ${glyph.units}`]]} />
-      </Section>
-    );
-  }
+function mechanismFormulaFor(context: ScopeContext, glyph: ResponseGlyph) {
+  const selection = glyph.selection;
+  if (selection.kind === "indicator" || !selection.glyph) return null;
+  const edge = selection.kind === "edge" ? context.entities.edgeById.get(selection.id) : undefined;
+  const effect =
+    selection.kind === "construct"
+      ? context.entities.constructById.get(selection.id)
+      : edge && context.entities.constructById.get(edge.effect.id);
+  if (!effect) return null;
+  const mechanism = (edge?.mechanisms ?? effect.dynamics).find(
+    (item) => item.id === selection.glyph,
+  );
+  return mechanism ? mechanismEquation(context.entities, mechanism, effect) : null;
+}
+
+function ResponseGlyphSection({
+  context,
+  glyph,
+}: {
+  readonly context: ScopeContext;
+  readonly glyph: ResponseGlyph;
+}) {
+  // Constant mechanisms (e.g. carry = 0) render inline in the header instead of a dedicated column.
+  if (constantResponseValue(glyph) !== null) return null;
   const several = glyph.slices.length > 1;
   const reading = glyph.selection.kind === "indicator";
   const codebook = levelCodebook(glyph.outputScale);
   const outputDate = glyph.output?.kind === "samples" ? outputTimeBadge(glyph.output.note) : null;
+  const formula = reading ? null : mechanismFormulaFor(context, glyph);
   return (
     <Section title={reading ? "Expected reading" : glyph.label} wide>
+      {formula && <InlineFormula operator="=" equation={formula} />}
       {glyph.slices.map((slice) => {
         const axis = slice.plot.kind === "plot" ? slice.plot.value.axis : null;
         return (
@@ -235,9 +299,17 @@ function ResponseGlyphSection({ glyph }: { readonly glyph: ResponseGlyph }) {
   );
 }
 
-function GlyphSection({ glyph }: { readonly glyph: SpecGlyph }) {
-  if (glyph.kind === "distribution") return <DistributionGlyphSection glyph={glyph} />;
-  return <ResponseGlyphSection glyph={glyph} />;
+function GlyphSection({
+  context,
+  glyph,
+}: {
+  readonly context: ScopeContext;
+  readonly glyph: SpecGlyph;
+}) {
+  if (glyph.kind === "distribution") {
+    return <DistributionGlyphSection context={context} glyph={glyph} />;
+  }
+  return <ResponseGlyphSection context={context} glyph={glyph} />;
 }
 
 function specParameterUses(
@@ -269,15 +341,20 @@ export function SpecSections({
     selection.kind === "indicator" ? context.entities.indicatorById.get(selection.id) : undefined;
   const trajectory = construct ? plots.trajectories.get(construct.id) : undefined;
   const uses = specParameterUses(construct, indicator, glyphs);
-  const stateGlyphs = construct ? glyphs.filter((glyph) => glyph.kind === "distribution") : [];
+  const stateGlyphs = construct
+    ? glyphs.filter((glyph): glyph is DistributionGlyph => glyph.kind === "distribution")
+    : [];
   const restGlyphs = construct ? glyphs.filter((glyph) => glyph.kind !== "distribution") : glyphs;
   return (
     <>
       {trajectory && <TrajectorySection trajectory={trajectory} />}
-      {stateGlyphs.length > 0 && <StateLawsSection glyphs={stateGlyphs} />}
+      {construct && stateGlyphs.length > 0 && (
+        <StateLawsSection context={context} construct={construct} glyphs={stateGlyphs} />
+      )}
       {restGlyphs.map((glyph) => (
         <GlyphSection
           key={`${glyph.kind}:${glyph.label}:${glyphKey(glyph.selection)}`}
+          context={context}
           glyph={glyph}
         />
       ))}

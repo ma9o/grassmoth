@@ -1,4 +1,5 @@
 import type { ConstructId, DynamicalModelSpec } from "@grassmoth/api-types";
+import { Check } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { durationDays } from "@/lib/model-asset/model-draws";
 import type { ScopeContext } from "@/lib/model-asset/scope";
@@ -87,7 +88,7 @@ function CheckRow({ item }: { readonly item: CheckItem }) {
   );
 }
 
-/** Combined question and specification checks; issues stay expanded and passing checks fold. */
+/** Combined question, specification, and identification checks; issues stay expanded and passing checks fold. */
 export function ModelChecks({ context }: { readonly context: ScopeContext }) {
   const questionItems: readonly CheckItem[] = (
     context.modelSnapshot.question_checks?.findings ?? []
@@ -108,19 +109,42 @@ export function ModelChecks({ context }: { readonly context: ScopeContext }) {
       detail: finding.kind === "evaluated" ? finding.evidence : finding.detail,
     }),
   );
+  const treatments = context.modelSnapshot.identification?.treatments ?? {};
+  const constructName = (id: ConstructId) =>
+    humanize(context.entities.constructById.get(id)?.name ?? id);
+  const treatmentRows = context.entities.constructs.flatMap((construct) => {
+    const finding = treatments[construct.id];
+    return finding ? [{ construct, finding }] : [];
+  });
+  const identified = treatmentRows.filter((row) => row.finding.status === "identified");
+  const unidentified = treatmentRows.filter((row) => row.finding.status === "not_identified");
   const all = [...questionItems, ...specItems];
-  if (all.length === 0) return null;
+  if (all.length === 0 && treatmentRows.length === 0) return null;
   const attention = all.filter((item) => item.status !== "passed");
   const passed = all.filter((item) => item.status === "passed");
+  const hasAttention = attention.length > 0 || unidentified.length > 0;
   return (
-    <Section title="Checks" wide={attention.length > 0}>
+    <Section title="Checks" wide={hasAttention}>
       {attention.map((item) => (
         <CheckRow key={item.key} item={item} />
       ))}
+      {unidentified.map(({ construct, finding }) => (
+        <p key={`id:${construct.id}`} className="m-0 flex items-start gap-1.5">
+          <StatusIcon status="failed" label="Not identified" />
+          <span>
+            <OwnerLink onClick={() => context.select({ kind: "construct", id: construct.id })}>
+              {humanize(construct.name)}
+            </OwnerLink>
+            {finding.status === "not_identified" && finding.confounders.length > 0
+              ? `: confounded by ${finding.confounders.map((cid) => constructName(cid)).join(", ")}`
+              : ": not identified"}
+          </span>
+        </p>
+      ))}
       {passed.length > 0 && (
         <details>
-          <summary className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground">
-            <StatusIcon status="passed" />
+          <summary className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground">
+            <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
             <span>
               {passed.length} {passed.length === 1 ? "check" : "checks"} passed
             </span>
@@ -128,6 +152,30 @@ export function ModelChecks({ context }: { readonly context: ScopeContext }) {
           <div className="mt-1.5 space-y-1.5 pl-1">
             {passed.map((item) => (
               <CheckRow key={item.key} item={item} />
+            ))}
+          </div>
+        </details>
+      )}
+      {identified.length > 0 && (
+        <details>
+          <summary className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground">
+            <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+            <span>
+              {identified.length} {identified.length === 1 ? "treatment" : "treatments"} identified
+            </span>
+          </summary>
+          <div className="mt-1.5 space-y-1.5 pl-1 text-[11px]">
+            {identified.map(({ construct, finding }) => (
+              <p key={construct.id} className="m-0 leading-snug">
+                <OwnerLink onClick={() => context.select({ kind: "construct", id: construct.id })}>
+                  {humanize(construct.name)}
+                </OwnerLink>
+                {finding.status === "identified" && (
+                  <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">
+                    {finding.estimand}
+                  </span>
+                )}
+              </p>
             ))}
           </div>
         </details>

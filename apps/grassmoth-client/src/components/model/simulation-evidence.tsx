@@ -1,4 +1,5 @@
 import type { SimulationReport } from "@grassmoth/api-types";
+import { Check } from "lucide-react";
 import { useState } from "react";
 import type { ArmChoice } from "@/components/charts/series-adapters";
 import { ALL_DRAWS, type DrawSelection } from "@/lib/hooks/use-visuals";
@@ -157,12 +158,28 @@ export function SimulationEvidence({ context }: { readonly context: ScopeContext
   const outcome = effect?.outcome ?? modelSnapshot.dynamical_model_spec?.outcome ?? null;
   const simulatedOutcome =
     outcome !== null && report.evidence.state_ids.includes(outcome) ? outcome : null;
+  const timeRange = `${formatModelDate(report.evidence.times[0], report.evidence.time_origin)} – ${formatModelDate(report.evidence.times.at(-1) ?? report.evidence.times[1], report.evidence.time_origin)}`;
   const timeLabel = (day: number) =>
     `${formatModelDate(day, report.evidence.time_origin)} (day ${day})`;
   const chart = { modelSnapshot, selection, arms: view.arms };
   return (
     <>
       <Section title="The question's outcome" wide>
+        <p className="m-0 text-[10.5px] tabular-nums text-muted-foreground">
+          {timeRange} · {report.evidence.draws.toLocaleString()}{" "}
+          {humanize(report.law.interpretation)} draws
+          {report.evidence.assignments.length === 0 ? " · no intervention" : ""}
+        </p>
+        {report.evidence.assignments.length > 0 && (
+          <div className="space-y-0.5 text-[10.5px] text-foreground/90">
+            {report.evidence.assignments.map((event) => (
+              <p key={`${event.target}-${event.time}`} className="m-0">
+                {timeLabel(event.time)}: set {names.get(event.target) ?? event.target} to{" "}
+                {event.value}
+              </p>
+            ))}
+          </div>
+        )}
         <SimulationControls
           view={view}
           onChange={setView}
@@ -175,7 +192,7 @@ export function SimulationEvidence({ context }: { readonly context: ScopeContext
             id={simulatedOutcome}
             kind="states"
             title={names.get(simulatedOutcome) ?? simulatedOutcome}
-            height={200}
+            height={190}
           />
         ) : (
           <Hint>The question names no simulated outcome.</Hint>
@@ -208,26 +225,6 @@ export function SimulationEvidence({ context }: { readonly context: ScopeContext
         ) : (
           report.evidence.arms.kind === "paired" &&
           "kind" in report.evidence.arms.causal && <Hint>{report.evidence.arms.causal.detail}</Hint>
-        )}
-      </Section>
-      <Section title="Simulation design">
-        <KeyValue
-          rows={[
-            ["Start", timeLabel(report.evidence.times[0])],
-            ["End", timeLabel(report.evidence.times.at(-1) ?? report.evidence.times[1])],
-            ["Draws", report.evidence.draws.toLocaleString()],
-            ["Laws", humanize(report.law.interpretation)],
-          ]}
-        />
-        {report.evidence.assignments.length === 0 ? (
-          <Hint>No intervention requested.</Hint>
-        ) : (
-          report.evidence.assignments.map((event) => (
-            <p key={`${event.target}-${event.time}`} className="m-0 border-t pt-2">
-              {timeLabel(event.time)}: set {names.get(event.target) ?? event.target} to{" "}
-              {event.value}.
-            </p>
-          ))
         )}
       </Section>
       <Section title="States" wide>
@@ -269,6 +266,60 @@ export function SimulationEvidence({ context }: { readonly context: ScopeContext
   );
 }
 
+type SimulationFinding = SimulationReport["findings"][number];
+
+const findingKey = (finding: SimulationFinding) =>
+  `${finding.code}-${typeof finding.subject.target === "string" ? finding.subject.target : finding.subject.target.id}`;
+
+function FindingItem({
+  finding,
+  names,
+}: {
+  readonly finding: SimulationFinding;
+  readonly names: ReadonlyMap<string, string>;
+}) {
+  const target =
+    typeof finding.subject.target === "string" ? finding.subject.target : finding.subject.target.id;
+  const failed = finding.kind === "evaluated" && finding.outcome === "failed";
+  const measured =
+    finding.kind === "evaluated"
+      ? finding.evidence.map((item) => item.display_value || item.value.toLocaleString()).join("; ")
+      : null;
+  const band =
+    finding.kind === "evaluated"
+      ? finding.evidence.map((item) => item.band_label).join("; ")
+      : humanize(finding.reason);
+  const note =
+    finding.kind === "evaluated"
+      ? finding.evidence.map((item) => item.note).join("; ")
+      : finding.detail;
+  return (
+    <div className="space-y-0.5 border-b border-border/50 pb-2 text-[11px] last:border-b-0 last:pb-0">
+      <div className="flex items-start gap-1.5">
+        <StatusIcon status={finding.kind === "evaluated" ? finding.outcome : "not_evaluated"} />
+        <span className="font-medium text-foreground">{finding.code.replaceAll("_", " ")}</span>
+        {target !== "whole_model" && (
+          <span className="truncate text-[10.5px] text-muted-foreground">
+            · {humanize(names.get(target) ?? target)}
+          </span>
+        )}
+      </div>
+      {(measured !== null || band.length > 0) && (
+        <p className="m-0 pl-5 text-[10.5px] leading-snug">
+          {measured !== null && <span className="font-mono text-foreground/90">{measured}</span>}
+          {measured !== null && band.length > 0 && (
+            <span className="text-muted-foreground"> · </span>
+          )}
+          <span className={failed ? "text-destructive" : "text-muted-foreground"}>{band}</span>
+        </p>
+      )}
+      {note.length > 0 && (
+        <p className="m-0 pl-5 text-[10.5px] leading-relaxed text-muted-foreground">{note}</p>
+      )}
+    </div>
+  );
+}
+
 export function PredictiveFindings({
   findings,
   entities,
@@ -287,65 +338,38 @@ export function PredictiveFindings({
     }),
   ]);
   if (findings.length === 0) return null;
+  const failed = findings.filter(
+    (finding) => finding.kind === "evaluated" && finding.outcome === "failed",
+  );
+  const rest = findings.filter(
+    (finding) => finding.kind !== "evaluated" || finding.outcome !== "failed",
+  );
+  const passedCount = rest.filter(
+    (finding) => finding.kind === "evaluated" && finding.outcome === "passed",
+  ).length;
+  const skippedCount = rest.length - passedCount;
+  const summaryParts = [
+    passedCount > 0 ? `${passedCount} passed` : null,
+    skippedCount > 0 ? `${skippedCount} not evaluated` : null,
+  ].flatMap((part) => (part ? [part] : []));
   return (
-    <table className="w-full table-fixed text-left text-[11px] [overflow-wrap:anywhere]">
-      <thead className="text-muted-foreground">
-        <tr>
-          <th className="w-1/3 pb-2 pr-2 font-medium">Check / target</th>
-          <th className="w-1/5 pb-2 pr-2 font-medium">Measured</th>
-          <th className="pb-2 font-medium">Criterion and finding</th>
-        </tr>
-      </thead>
-      <tbody>
-        {findings.map((finding) => {
-          const target =
-            typeof finding.subject.target === "string"
-              ? finding.subject.target
-              : finding.subject.target.id;
-          return (
-            <tr key={`${finding.code}-${target}`} className="border-t align-top">
-              <td className="py-2 pr-2">
-                <div className="flex items-start gap-1">
-                  <StatusIcon
-                    status={finding.kind === "evaluated" ? finding.outcome : "not_evaluated"}
-                  />
-                  <span>{finding.code.replaceAll("_", " ")}</span>
-                </div>
-                {target !== "whole_model" && (
-                  <span className="mt-1 block text-[10px] text-muted-foreground">
-                    {humanize(names.get(target) ?? target)}
-                  </span>
-                )}
-              </td>
-              <td className="py-2 pr-2 font-mono">
-                {finding.kind === "evaluated"
-                  ? finding.evidence
-                      .map((item) => item.display_value || item.value.toLocaleString())
-                      .join("; ")
-                  : "Not evaluated"}
-              </td>
-              <td className="py-2">
-                <span
-                  className={
-                    finding.kind === "evaluated" && finding.outcome === "failed"
-                      ? "text-destructive"
-                      : "text-muted-foreground"
-                  }
-                >
-                  {finding.kind === "evaluated"
-                    ? finding.evidence.map((item) => item.band_label).join("; ")
-                    : humanize(finding.reason)}
-                </span>
-                <p className="mt-1 leading-relaxed text-muted-foreground">
-                  {finding.kind === "evaluated"
-                    ? finding.evidence.map((item) => item.note).join("; ")
-                    : finding.detail}
-                </p>
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <div className="space-y-2">
+      {failed.map((finding) => (
+        <FindingItem key={findingKey(finding)} finding={finding} names={names} />
+      ))}
+      {rest.length > 0 && (
+        <details>
+          <summary className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground">
+            <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+            <span>{summaryParts.join(" · ")}</span>
+          </summary>
+          <div className="mt-2 space-y-2">
+            {rest.map((finding) => (
+              <FindingItem key={findingKey(finding)} finding={finding} names={names} />
+            ))}
+          </div>
+        </details>
+      )}
+    </div>
   );
 }

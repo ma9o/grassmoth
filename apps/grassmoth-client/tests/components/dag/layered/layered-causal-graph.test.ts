@@ -11,7 +11,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LayeredCausalGraph } from "@/components/dag/layered/layered-causal-graph";
-import { NodeEquations } from "@/components/model/node-equations";
+import { UnplottedEquations } from "@/components/model/node-equations";
 import {
   baseline as baselineConstruct,
   treatment as dose,
@@ -180,10 +180,11 @@ describe("dated intervention overlay", () => {
 
 function renderEquations(selection: EntitySelection, model: DynamicalModelSpec = modelFixture) {
   return renderToStaticMarkup(
-    createElement(NodeEquations, {
+    createElement(UnplottedEquations, {
       model,
       entities: model === modelFixture ? indexed : indexModel(model),
       selection,
+      plots: null,
     }),
   );
 }

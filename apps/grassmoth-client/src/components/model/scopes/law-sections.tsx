@@ -13,11 +13,18 @@ import { LawChart } from "@/components/charts/law-chart";
 import { useInferenceReport } from "@/lib/hooks/use-inference-report";
 import { useParameterDraws } from "@/lib/hooks/use-visuals";
 import type { CoefficientUse } from "@/lib/model-accessors";
-import { intervalText, type LawCurve, lawCurves, lawLabel } from "@/lib/model-asset/laws";
+import {
+  intervalText,
+  type LawCurve,
+  lawCurves,
+  lawLabel,
+  parameterLaw,
+} from "@/lib/model-asset/laws";
 import type { DrawColumnView } from "@/lib/model-asset/result-values";
 import type { ScopeContext } from "@/lib/model-asset/scope";
 import { humanize } from "@/lib/model-asset/selection";
 import { distributionText } from "@/lib/utils/distribution-format";
+import { ParameterLawText } from "../equation-text";
 import { Hint, KeyValue, Section, StatusIcon } from "../scope-primitives";
 import { Reasoning } from "./reasoning";
 import { EmpiricalPlot, SimulationHistory } from "./recorded-history";
@@ -86,13 +93,13 @@ export function ParameterLawSections({
   const chains = detail.data?.detail;
   const mcmc = fit?.inference_diagnostics;
   const rows = mcmc?.per_parameter ?? [];
+  const model = context.modelSnapshot.dynamical_model_spec;
   const curves = lawCurves(context.modelSnapshot, uses);
   return context.entities.parameters
     .filter((parameter) => uses.some((use) => use.parameterId === parameter.id))
     .map((parameter) => {
-      const law = parameter.distribution
-        ? context.modelSnapshot.dynamical_model_spec?.distributions[parameter.distribution]
-        : null;
+      const law = parameter.distribution ? model?.distributions[parameter.distribution] : null;
+      const spec = model ? parameterLaw(model, parameter) : null;
       const curve = curves.find((item) => item.parameter.id === parameter.id);
       const label = curve
         ? lawLabel(curve)
@@ -105,9 +112,21 @@ export function ParameterLawSections({
         <Section key={parameter.id} title={label.charAt(0).toUpperCase() + label.slice(1)}>
           <Reasoning value={parameter.reasoning} muted />
           {curve ? (
-            <LawChart curve={curve} caption={humanize(parameter.name)} />
+            <LawChart
+              curve={curve}
+              caption={
+                <>
+                  <span className="font-medium text-foreground">{humanize(parameter.name)}</span>
+                  {spec && (
+                    <span className="block font-mono text-[10px] text-muted-foreground">
+                      ~ <ParameterLawText law={spec} />
+                    </span>
+                  )}
+                </>
+              }
+            />
           ) : (
-            <p>{humanize(parameter.name)}</p>
+            <p className="m-0 font-medium text-foreground">{humanize(parameter.name)}</p>
           )}
           {(!curve || law?.distribution === "Delta") && (
             <LawText context={context} parameter={parameter} law={law} />

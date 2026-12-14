@@ -186,18 +186,24 @@ export function PPCWarningsTable({
   testStats,
   overlays,
   indicators,
+  showOverlay = true,
 }: {
   readonly warnings: readonly PPCWarning[];
   readonly testStats: readonly PPCTestStat[];
   readonly overlays: readonly PPCOverlay[];
   readonly indicators: readonly Pick<ObservationSpec<string | null>, "id" | "name">[];
+  /** Omit the inline overlay column when a full-size history chart sits directly above. */
+  readonly showOverlay?: boolean;
 }) {
   const rows = buildRows(warnings, testStats, overlays, indicators);
   if (rows.length === 0) return null;
+  const visibleColumns = showOverlay
+    ? columns
+    : columns.filter((column) => column.id !== "overlay");
 
   return (
     <InfoTable
-      columns={columns}
+      columns={visibleColumns}
       data={rows}
       estimateRowHeight={80}
       sorting={false}

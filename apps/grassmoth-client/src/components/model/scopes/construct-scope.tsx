@@ -1,8 +1,8 @@
-import type { ConstructId, ConstructSpec } from "@grassmoth/api-types";
+import type { ConstructId } from "@grassmoth/api-types";
 import { constructPresentation } from "@/lib/model-asset/inspector";
 import type { ScopeContext } from "@/lib/model-asset/scope";
 import { humanize } from "@/lib/model-asset/selection";
-import { Callout, KeyValue, OwnerLink, Prose, Section, StatusIcon } from "../scope-primitives";
+import { Callout, KeyValue, Prose, Section, StatusIcon } from "../scope-primitives";
 import { SimulatedHistory } from "./law-sections";
 import { Reasoning } from "./reasoning";
 
@@ -15,65 +15,65 @@ export function ConstructScope({
 }) {
   const scope = constructPresentation(context, id);
   if (!scope) return null;
-  const { modelSnapshot, construct, indicators } = scope;
-  const incoming = context.entities.edges.filter(
-    (edge) => edge.effect.id === id && edge.mechanisms.length === 0,
-  );
+  const { modelSnapshot, construct } = scope;
   const latent = modelSnapshot.fit?.inference_diagnostics?.per_latent?.find(
     (item) => item.subject.id === id,
   );
+  const finding = modelSnapshot.identification?.treatments[id];
+  const notIdentified = finding?.status === "not_identified" ? finding : null;
+  const marginalized =
+    finding?.status === "identified" && finding.marginalized_confounders.length > 0
+      ? finding.marginalized_confounders
+      : [];
+  const explanations = notIdentified
+    ? modelSnapshot.question_checks?.findings.filter(
+        (item) =>
+          item.code === "identification" &&
+          "target" in item.subject &&
+          item.subject.target.id === id,
+      )
+    : undefined;
+  const namesFor = (ids: readonly ConstructId[]) =>
+    context.entities.constructs
+      .filter((entity) => ids.includes(entity.id))
+      .map((entity) => humanize(entity.name))
+      .join(", ");
+  const hasReasoning = construct.reasoning.text.trim().length > 0;
   return (
     <>
       <SimulatedHistory context={context} id={id} kind="states" />
-      <Section title="Structure">
-        <Reasoning value={construct.reasoning} />
-        <details className="text-xs">
-          <summary className="cursor-pointer text-muted-foreground">Properties</summary>
-          <div className="mt-2">
-            <KeyValue
-              rows={[
-                ["Role", construct.role],
-                ["Time", humanize(construct.temporal_status)],
-              ]}
-            />
-          </div>
-        </details>
-      </Section>
-      {indicators.length > 0 && (
-        <Section title="Indicators">
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {indicators.map((indicator) => (
-              <li key={indicator.observation.id}>
-                <OwnerLink
-                  onClick={() =>
-                    context.select({ kind: "indicator", id: indicator.observation.id })
-                  }
-                >
-                  {humanize(indicator.observation.name)}
-                </OwnerLink>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-      {incoming.length > 0 && (
-        <Section title="Incoming relationships">
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {incoming.map((edge) => (
-              <li key={edge.id}>
-                <OwnerLink onClick={() => context.select({ kind: "edge", id: edge.id })}>
-                  {`${humanize(context.entities.constructById.get(edge.cause.id)?.name ?? edge.cause.id)} → ${humanize(construct.name)}`}
-                </OwnerLink>
-              </li>
-            ))}
-          </ul>
+      {(hasReasoning || notIdentified !== null || marginalized.length > 0) && (
+        <Section title="Structure">
+          {notIdentified && (
+            <Callout tone="bad">
+              <div className="flex items-start gap-1.5">
+                <StatusIcon status="failed" label="Not identified" />
+                <span>
+                  {namesFor(notIdentified.confounders)} confound this treatment under the current
+                  design.
+                </span>
+              </div>
+              {explanations?.map((item, index) => (
+                // eslint-disable-next-line react/no-array-index-key -- findings on one target share code and subject, so position is their identity
+                <p key={index} className="mt-1.5 mb-0">
+                  {item.kind === "evaluated" ? item.evidence : item.detail}
+                </p>
+              ))}
+            </Callout>
+          )}
+          {marginalized.length > 0 && (
+            <p className="m-0 text-[11px] text-muted-foreground">
+              Marginalizes {namesFor(marginalized)}.
+            </p>
+          )}
+          {hasReasoning && <Reasoning value={construct.reasoning} />}
         </Section>
       )}
       {latent && (
         <Section title="Latent convergence">
           <Prose>
-            Worst chain diagnostics across {latent.coordinates} independent, unobserved time
-            coordinates of {latent.label}.
+            Worst chain diagnostics across {latent.coordinates} unobserved time coordinates of{" "}
+            {latent.label}.
           </Prose>
           <KeyValue
             rows={[
@@ -84,70 +84,6 @@ export function ConstructScope({
             ]}
           />
         </Section>
-      )}
-
-      {modelSnapshot.identification?.treatments[id] && (
-        <Section title="Identification">
-          <IdentificationFinding context={context} construct={construct} />
-        </Section>
-      )}
-    </>
-  );
-}
-
-export function IdentificationFinding({
-  context,
-  construct,
-}: {
-  readonly context: ScopeContext;
-  readonly construct: ConstructSpec;
-}) {
-  const finding = context.modelSnapshot.identification?.treatments[construct.id];
-  const identified = finding?.status === "identified" ? finding : null;
-  const notIdentified = finding?.status === "not_identified" ? finding : null;
-  const explanations = context.modelSnapshot.question_checks?.findings.filter(
-    (item) =>
-      item.code === "identification" &&
-      "target" in item.subject &&
-      item.subject.target.id === construct.id,
-  );
-  const namesFor = (ids: readonly ConstructId[]) =>
-    context.entities.constructs
-      .filter((entity) => ids.includes(entity.id))
-      .map((entity) => humanize(entity.name))
-      .join(", ");
-  return (
-    <>
-      {identified && (
-        <Callout tone="ok">
-          <div className="flex items-start gap-2">
-            <StatusIcon status="passed" label="Identified" />
-            <span>Do-calculus</span>
-          </div>
-          {identified.marginalized_confounders.length > 0 && (
-            <p className="mt-2">
-              Marginalized confounders: {namesFor(identified.marginalized_confounders)}.
-            </p>
-          )}
-          <p className="mt-2 break-words font-mono">{identified.estimand}</p>
-        </Callout>
-      )}
-      {notIdentified && (
-        <Callout tone="bad">
-          <div className="flex items-start gap-2">
-            <StatusIcon status="failed" label="Not identified" />
-            <span>
-              {namesFor(notIdentified.confounders)} confound this treatment under the current
-              design.
-            </span>
-          </div>
-          {explanations?.map((item, index) => (
-            // eslint-disable-next-line react/no-array-index-key -- findings on one target share code and subject, so position is their identity
-            <p key={index} className="mt-2">
-              {item.kind === "evaluated" ? item.evidence : item.detail}
-            </p>
-          ))}
-        </Callout>
       )}
     </>
   );

@@ -3,8 +3,7 @@
 import type { IndicatorEmpiricalProfile } from "@grassmoth/api-types";
 import { formatScaleValue, type ValueScale } from "@/lib/model-asset/value-scale";
 import { CHART_COLORS, cssColor } from "./chart-tokens";
-import { type Domain, extentOf, jitter, linearScale, padDomain } from "./plot-geometry";
-import { useChartSize } from "./use-chart-size";
+import { type Domain, extentOf, jitter } from "./plot-geometry";
 
 export function profileDomain(
   profile: IndicatorEmpiricalProfile,
@@ -108,77 +107,4 @@ export function profileSummary(profile: IndicatorEmpiricalProfile, scale: ValueS
   }
   if (profile.mean != null) parts.push(`mean ${formatScaleValue(profile.mean, scale)}`);
   return parts.join(" · ");
-}
-
-export function ProfileStrip({
-  profile,
-  values,
-  label,
-  scale,
-  height = 44,
-}: {
-  readonly profile: IndicatorEmpiricalProfile;
-  readonly values: readonly (number | null)[];
-  readonly label: string;
-  readonly scale: ValueScale;
-  readonly height?: number;
-}) {
-  const [container, size] = useChartSize<HTMLDivElement>();
-  const domain = profileDomain(profile, values);
-  const summary = profileSummary(profile, scale);
-  return (
-    <figure className="m-0 flex min-w-0 flex-col gap-1">
-      <div
-        ref={container}
-        className="relative w-full"
-        style={{ height }}
-        role="img"
-        aria-label={`${label}: ${summary}`}
-      >
-        {size && domain && (
-          <ProfileSvg
-            profile={profile}
-            values={values}
-            domain={domain}
-            scale={scale}
-            width={size.width}
-            height={height}
-          />
-        )}
-      </div>
-      <figcaption className="text-[10px] text-muted-foreground">{summary}</figcaption>
-    </figure>
-  );
-}
-
-function ProfileSvg({
-  profile,
-  values,
-  domain,
-  scale,
-  width,
-  height,
-}: {
-  readonly profile: IndicatorEmpiricalProfile;
-  readonly values: readonly (number | null)[];
-  readonly domain: Domain;
-  readonly scale: ValueScale;
-  readonly width: number;
-  readonly height: number;
-}) {
-  const padded = padDomain(domain, 0.03);
-  const x = linearScale(padded, [6, width - 6]);
-  return (
-    <svg width={width} height={height} className="overflow-visible" aria-hidden="true">
-      <ProfileMarks profile={profile} values={values} x={x} top={0} height={height - 14} />
-      <g fontSize={10} fill={cssColor(CHART_COLORS.axis)}>
-        <text x={x(domain[0])} y={height - 2} textAnchor="start">
-          {formatScaleValue(domain[0], scale)}
-        </text>
-        <text x={x(domain[1])} y={height - 2} textAnchor="end">
-          {formatScaleValue(domain[1], scale)}
-        </text>
-      </g>
-    </svg>
-  );
 }

@@ -1,19 +1,20 @@
 "use client";
 
-import type { TimelineRevision } from "@grassmoth/api-types";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import type { ConstructId, TimelineRevision } from "@grassmoth/api-types";
+import { Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { CHART_COLORS, cssColor } from "@/components/charts/chart-tokens";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { type EntityPresentation, resolveEntity } from "@/lib/model-asset/entities";
 import type { ScopeContext } from "@/lib/model-asset/scope";
 import type { EntitySelection } from "@/lib/model-asset/selection";
 import { humanize, mechanismName } from "@/lib/model-asset/selection";
-import { glyphKey, viewedSpecPlots } from "@/lib/model-asset/spec-plots";
+import { glyphKey, type SpecPlots, viewedSpecPlots } from "@/lib/model-asset/spec-plots";
 import { DefinitionContext } from "./definition-context";
-import { NodeEquations } from "./node-equations";
-import { Hint, OwnerLink, Section } from "./scope-primitives";
-import { ConstructScope, IdentificationFinding } from "./scopes/construct-scope";
+import { UnplottedEquations } from "./node-equations";
+import { Hint, Section } from "./scope-primitives";
+import { ConstructScope } from "./scopes/construct-scope";
 import { DataComparisonEvidence, PreparedObservations } from "./scopes/data-details";
 import { EdgeScope } from "./scopes/edge-scope";
 import { ModelComparisonDetails } from "./scopes/edit-details";
@@ -21,7 +22,7 @@ import { FitDetails } from "./scopes/fit-details";
 import { IndicatorScope } from "./scopes/indicator-scope";
 import { ModelChecks, PrunedEntities, QuestionDetails } from "./scopes/question-details";
 import { Reasoning } from "./scopes/reasoning";
-import { SpecSections } from "./scopes/spec-sections";
+import { inlineSpecSummary, SpecSections } from "./scopes/spec-sections";
 import { SimulationEvidence } from "./simulation-evidence";
 import { PaneToggle } from "./workbench-panes";
 
@@ -59,37 +60,6 @@ function ModelScope({
       )}
       <ModelChecks context={context} />
       <PrunedEntities context={context} />
-      {identification && (
-        <Section title="Identification" wide>
-          {Object.keys(identification.treatments).length === 0 && (
-            <Hint>No treatment findings recorded.</Hint>
-          )}
-          {context.entities.constructs.flatMap((construct) => {
-            const finding = identification.treatments[construct.id];
-            return finding
-              ? [
-                  <details key={construct.id}>
-                    <summary className="cursor-pointer">
-                      <span className="font-medium">{humanize(construct.name)}</span>
-                      {" · "}
-                      <span className="text-muted-foreground">{humanize(finding.status)}</span>
-                    </summary>
-                    <div className="mt-1 space-y-1.5 pl-4">
-                      <IdentificationFinding context={context} construct={construct} />
-                      <Hint>
-                        <OwnerLink
-                          onClick={() => context.select({ kind: "construct", id: construct.id })}
-                        >
-                          Inspect {humanize(construct.name)}
-                        </OwnerLink>
-                      </Hint>
-                    </div>
-                  </details>,
-                ]
-              : [];
-          })}
-        </Section>
-      )}
       {!identification && context.entities.constructs.length === 0 && (
         <Hint>No identification report or authored equations available.</Hint>
       )}
@@ -166,19 +136,66 @@ function detailsTitle(
   return owner.label;
 }
 
+function ConstructHeaderBadges({
+  context,
+  constructId,
+}: {
+  readonly context: ScopeContext;
+  readonly constructId: ConstructId;
+}) {
+  const construct = context.entities.constructById.get(constructId);
+  if (!construct) return null;
+  const finding = context.modelSnapshot.identification?.treatments[constructId];
+  return (
+    <>
+      <span className="text-[11px] text-muted-foreground">
+        {construct.role} · {humanize(construct.temporal_status)}
+      </span>
+      {finding?.status === "identified" && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                tabIndex={0}
+                className="inline-flex cursor-default items-center gap-1 rounded-full bg-success/10 px-1.5 py-0.5 text-[10px] font-medium text-success outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            }
+          >
+            <Check className="size-2.5" aria-hidden="true" />
+            identified
+          </TooltipTrigger>
+          <TooltipContent>
+            <span className="font-mono text-[10.5px]">Do-calculus · {finding.estimand}</span>
+          </TooltipContent>
+        </Tooltip>
+      )}
+      {finding?.status === "not_identified" && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
+          not identified
+        </span>
+      )}
+    </>
+  );
+}
+
 function DetailsHeader({
   selection,
   entity,
-  onSelect,
+  context,
+  plots,
 }: {
   readonly selection: EntitySelection | null;
   readonly entity: EntityPresentation | null | undefined;
-  readonly onSelect: (selection: EntitySelection | null) => void;
+  readonly context: ScopeContext;
+  readonly plots: SpecPlots | null;
 }) {
   const hasGlyph = hasSelectedGlyph(selection);
   const ownerLink = entity && selection?.kind === "construct" && hasGlyph ? entity : undefined;
   const showContext =
     entity != null && (entity.relationships.length > 0 || ownerLink !== undefined);
+  const specSummary = inlineSpecSummary(plots, selection);
+  const selectedConstructId =
+    selection?.kind === "construct" && !hasGlyph ? selection.id : undefined;
   return (
     <div className="flex min-h-9 flex-none items-center gap-2 border-b border-border/80 bg-surface-subtle/80 px-3.5 py-1 text-xs">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -193,8 +210,24 @@ function DetailsHeader({
             <DefinitionContext
               entity={entity}
               {...(ownerLink ? { ownerLink } : {})}
-              onSelect={onSelect}
+              onSelect={context.select}
             />
+          </>
+        )}
+        {selectedConstructId !== undefined && (
+          <>
+            <span aria-hidden="true" className="text-muted-foreground/55">
+              ·
+            </span>
+            <ConstructHeaderBadges context={context} constructId={selectedConstructId} />
+          </>
+        )}
+        {specSummary && (
+          <>
+            <span aria-hidden="true" className="text-muted-foreground/55">
+              ·
+            </span>
+            <span className="font-mono text-[10.5px] text-muted-foreground">{specSummary}</span>
           </>
         )}
       </div>
@@ -204,7 +237,7 @@ function DetailsHeader({
           size="icon-sm"
           variant="ghost"
           aria-label="Show model state"
-          onClick={() => onSelect(null)}
+          onClick={() => context.select(null)}
           className="text-muted-foreground hover:text-foreground"
         >
           <X className="size-3.5" aria-hidden="true" />
@@ -338,13 +371,18 @@ export function DetailsPane({
       aria-label="Model details"
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/90 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
     >
-      <DetailsHeader selection={selection} entity={entity} onSelect={context.select} />
+      <DetailsHeader selection={selection} entity={entity} context={context} plots={plots} />
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-2 bg-card p-2.5">
         <ScopeLegendBar hasDataDiff={context.dataDiff !== null} hasSelection={selection !== null} />
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <div ref={setScopeRef} key={scopeKey} className={SCOPE}>
             {!loading && model && selection && entity && (
-              <NodeEquations model={model} entities={context.entities} selection={selection} />
+              <UnplottedEquations
+                model={model}
+                entities={context.entities}
+                selection={selection}
+                plots={showSpec ? plots : null}
+              />
             )}
             {!actionFirst && specSections}
             <DetailsContent

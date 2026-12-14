@@ -22,7 +22,6 @@ function ParetoK({
       title="Pareto k by time step"
       legend={`${loo.n_bad_k ?? "Unavailable"} > ${loo.pareto_failure_limit} · ${loo.n_warn_k ?? "Unavailable"} > ${loo.pareto_warning_limit} · n = ${points.length}`}
       height={150}
-      note={`Rows with k above ${loo.pareto_failure_limit} are highly influential, and the leave-one-out estimate may be unreliable there.`}
     >
       {(view) => (
         <DrawsChart
@@ -85,11 +84,7 @@ export function FitCalibration({ context }: { readonly context: ScopeContext }) 
         ]}
       />
       {detail && detail.loo_pit.length > 0 && (
-        <ChartFigure
-          title="LOO-PIT calibration"
-          height={150}
-          note="A calibrated model's cumulative PIT follows the dashed diagonal; deviations indicate miscalibration."
-        >
+        <ChartFigure title="LOO-PIT calibration" height={150}>
           {(view) => (
             <DistributionChart
               label="Leave-one-out probability integral transform against the uniform"
