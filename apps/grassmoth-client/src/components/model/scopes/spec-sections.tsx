@@ -229,11 +229,6 @@ function constantResponseValue(glyph: ResponseGlyph): string | null {
   return point === undefined ? null : formatScaleValue(point.value, glyph.outputScale);
 }
 
-function outputTimeBadge(note: string): string | null {
-  const match = /^At ([^.]+)\./u.exec(note);
-  return match?.[1] ?? null;
-}
-
 function mechanismFormulaFor(context: ScopeContext, glyph: ResponseGlyph) {
   const selection = glyph.selection;
   if (selection.kind === "indicator" || !selection.glyph) return null;
@@ -261,7 +256,6 @@ function ResponseGlyphSection({
   const several = glyph.slices.length > 1;
   const reading = glyph.selection.kind === "indicator";
   const codebook = levelCodebook(glyph.outputScale);
-  const outputDate = glyph.output?.kind === "samples" ? outputTimeBadge(glyph.output.note) : null;
   const formula = reading ? null : mechanismFormulaFor(context, glyph);
   return (
     <Section title={reading ? "Expected reading" : glyph.label} wide>
@@ -287,11 +281,6 @@ function ResponseGlyphSection({
           </div>
         );
       })}
-      {outputDate && (
-        <Hint>
-          {outputDate} · {glyph.units}
-        </Hint>
-      )}
       {codebook && <Hint>{codebook}</Hint>}
       {(glyph.uses.length > 0 || several) && <EnvelopeLegend retained={glyph.retained} />}
       {glyph.output?.kind === "unavailable" && <Hint>{glyph.output.reason}</Hint>}

@@ -1,13 +1,43 @@
-import type { IndicatorEmpiricalProfile, IndicatorSpec } from "@grassmoth/api-types";
+import type {
+  DynamicalModelSpec,
+  IndicatorEmpiricalProfile,
+  IndicatorSpec,
+} from "@grassmoth/api-types";
 import type { ReactNode } from "react";
 import { CHART_COLORS, cssColor } from "@/components/charts/chart-tokens";
 import { type DrawLayer, DrawsChart } from "@/components/charts/draws-chart";
-import { extentOf, linearScale, padDomain } from "@/components/charts/plot-geometry";
-import { pathLayers } from "@/components/charts/series-adapters";
+import { compactBoundsFor } from "@/components/charts/draws-overlay";
+import { type Domain, extentOf, linearScale, padDomain } from "@/components/charts/plot-geometry";
+import { type ArmChoice, pathLayers } from "@/components/charts/series-adapters";
 import type { GraphDensity } from "@/lib/dag/build-layered-causal-graph";
+import type { PreparedHistoryView } from "@/lib/hooks/use-visuals";
+import { durationDays } from "@/lib/model-asset/model-draws";
 import type { PathSeriesView, SimulationPathsView } from "@/lib/model-asset/result-values";
 import { humanize } from "@/lib/model-asset/selection";
 import type { StateTrajectory } from "@/lib/model-asset/spec-trajectories";
+
+const DAY_MS = 86_400_000;
+
+/** Shared calendar span combining the model window with all recorded points so outliers stay visible. */
+export function preparedTimeWindow(
+  history: PreparedHistoryView,
+  modelWindow: DynamicalModelSpec["time"]["window"] | undefined,
+): Domain | null {
+  const points: (number | null)[] = [
+    ...history.times,
+    ...history.support_start,
+    ...history.support_end,
+  ];
+  if (modelWindow) {
+    const startMs = Date.parse(modelWindow.start);
+    const originMs = Date.parse(history.time_origin);
+    if (Number.isFinite(startMs) && Number.isFinite(originMs)) {
+      const startDay = (startMs - originMs) / DAY_MS;
+      points.push(startDay, startDay + durationDays(modelWindow.horizon));
+    }
+  }
+  return extentOf(points);
+}
 
 /** Where a chart sits inside a card or a chip. */
 export interface Box {
@@ -55,16 +85,20 @@ function CardMarkers({
   box,
   times,
   markers,
+  leftInset = 1,
+  rightInset = 1,
 }: {
   readonly box: Box;
   readonly times: readonly number[];
   readonly markers: readonly CardMarker[];
+  readonly leftInset?: number;
+  readonly rightInset?: number;
 }) {
   const domain = extentOf(times);
   if (!domain || markers.length === 0) return null;
   const x = linearScale(domain[0] === domain[1] ? padDomain(domain) : domain, [
-    box.x + 1,
-    box.x + box.width - 1,
+    box.x + leftInset,
+    box.x + box.width - rightInset,
   ]);
   return (
     <g pointerEvents="none">
@@ -102,16 +136,28 @@ export function SimulatedDraws({
   series,
   markers,
   zoom,
+  arms = "both",
 }: {
   readonly box: Box;
   readonly paths: SimulationPathsView;
   readonly series: PathSeriesView;
   readonly markers: readonly CardMarker[];
   readonly zoom: number;
+  readonly arms?: ArmChoice;
 }) {
+  const layers = pathLayers(series, arms, false);
+  const limits =
+    series.frame ?? extentOf(layers.flatMap((layer) => layer.rows.flatMap((row) => row.values)));
+  const compactBounds = compactBoundsFor(box, limits, series.levels);
   return (
     <>
-      <CardMarkers box={box} times={paths.times} markers={markers} />
+      <CardMarkers
+        box={box}
+        times={paths.times}
+        markers={markers}
+        leftInset={compactBounds ? compactBounds.leftMargin : 1}
+        rightInset={compactBounds ? 2 : 1}
+      />
       <ChartFrame box={box}>
         <DrawsChart
           compact
@@ -119,7 +165,7 @@ export function SimulatedDraws({
           resolution={zoom}
           times={paths.times}
           timeOrigin={paths.time_origin}
-          layers={pathLayers(series, "both", false)}
+          layers={layers}
           frame={series.frame}
           levels={series.levels}
           label={`${humanize(series.label)}: ${series.action.length} individual simulation draws`}

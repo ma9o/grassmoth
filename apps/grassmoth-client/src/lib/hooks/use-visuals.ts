@@ -5,12 +5,19 @@ import { useMemo } from "react";
 import { presentEntries } from "@/lib/model-accessors";
 import {
   drawsView,
+  type HistoryView,
   historyView,
   type PathSeriesView,
   pathsView,
   type SimulationPathsView,
 } from "@/lib/model-asset/result-values";
 import { useActionResult, useViewedSimulationResult } from "./use-model-snapshot";
+
+export interface PreparedHistoryView extends HistoryView {
+  readonly label: string;
+  readonly levels: readonly string[] | null;
+  readonly time_origin: string;
+}
 
 function savedObservations(modelSnapshot: ModelSnapshot, result: ActionSuccess | undefined) {
   if (result?.action === "simulate") {
@@ -27,6 +34,41 @@ function savedObservations(modelSnapshot: ModelSnapshot, result: ActionSuccess |
     return { history: result.body.data, owner: result.body.metadata };
   }
   return { history: null, owner: null };
+}
+
+export function usePreparedHistories(
+  modelSnapshot: ModelSnapshot,
+  enabled = true,
+): { readonly data: ReadonlyMap<IndicatorId, PreparedHistoryView> | null } {
+  const query = useActionResult(
+    modelSnapshot.workspace_id,
+    modelSnapshot.state.data?.revision ?? modelSnapshot.commit_id,
+    enabled,
+  );
+  const result = query.data;
+  const data = useMemo((): ReadonlyMap<IndicatorId, PreparedHistoryView> | null => {
+    if (!enabled) return null;
+    const { history, owner } = savedObservations(modelSnapshot, result);
+    if (!history) return null;
+    return new Map(
+      owner.variables.flatMap((variable) => {
+        const selected = history[variable.id];
+        if (!selected) return [];
+        return [
+          [
+            variable.id,
+            {
+              ...historyView(selected),
+              label: variable.name,
+              levels: "levels" in variable.measurement ? variable.measurement.levels : null,
+              time_origin: owner.time_origin,
+            },
+          ] as const,
+        ];
+      }),
+    );
+  }, [enabled, modelSnapshot, result]);
+  return { data };
 }
 
 export function useObservationHistory(modelSnapshot: ModelSnapshot, id: IndicatorId) {

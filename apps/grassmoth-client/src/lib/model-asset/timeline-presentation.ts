@@ -6,18 +6,18 @@ import {
   TIMELINE_LANES,
 } from "./revision-timeline";
 
-/** Each action has room for its icon, short commit hash and pin toggle. */
-export const PITCH = 148;
-export const NODE_WIDTH = 124;
-export const NODE_HEIGHT = 28;
+/** Each action has room for its icon, action name, short commit hash and pin toggle. */
+export const PITCH = 158;
+export const NODE_WIDTH = 138;
+export const NODE_HEIGHT = 34;
 /** Room before the first column and after the last. */
 const PAD = 12;
 /** Height of the first track from the top of the strip. */
-const TOP = 20;
+const TOP = 22;
 /** From a track to the corridor beside it, where links between lanes run. */
-const CORRIDOR = 20;
+const CORRIDOR = 22;
 /** From a lane's track to the side track its failed attempts hang on. */
-const SIDE = 36;
+const SIDE = 42;
 
 /** Vertical positions in one lane: its track, its failures' side track and the corridors beside it. */
 interface TimelineLanePlacement {

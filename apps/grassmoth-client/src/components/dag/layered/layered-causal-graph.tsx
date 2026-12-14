@@ -9,6 +9,7 @@ import type {
   ModelSnapshot,
 } from "@grassmoth/api-types";
 import { useMemo } from "react";
+import type { ArmChoice } from "@/components/charts/series-adapters";
 import type { LayeredGraphNodeMeta } from "@/lib/dag/build-layered-causal-graph";
 import { INDICATOR_LAW_HEIGHT, type IndicatorStackStyle } from "@/lib/dag/indicator-layout";
 import { COMPARISON_COLORS } from "@/lib/dag/palette";
@@ -17,6 +18,7 @@ import {
   type LayeredGraphOptions,
   useLayeredGraph,
 } from "@/lib/dag/use-layered-graph";
+import type { PreparedHistoryView } from "@/lib/hooks/use-visuals";
 import type { DataComparisonView, DataVariableView } from "@/lib/model-asset/data-comparison";
 import { entityFailures } from "@/lib/model-asset/inspector";
 import type { SimulationPathsView } from "@/lib/model-asset/result-values";
@@ -36,6 +38,8 @@ import { type ConstructState, StateColumn, type StateView } from "./layered-stat
 
 export interface LayeredCausalGraphProps extends LayeredGraphOptions {
   readonly simulationPaths?: SimulationPathsView | null;
+  readonly simulationArms?: ArmChoice;
+  readonly preparedHistories?: ReadonlyMap<IndicatorId, PreparedHistoryView> | null;
   readonly dataDiff?: DataComparisonView | null;
   readonly onSelect: (selection: EntitySelection | null) => void;
   /** The action whose version is viewed; a data preparation shows each node's prepared data. */
@@ -117,16 +121,15 @@ function isCompared(construct: ConstructSpec, dataDiff: DataComparisonView | nul
 function nodeFailures(
   meta: LayeredGraphNodeMeta,
   modelSnapshot: ModelSnapshot,
-  dataDiff: DataComparisonView | null,
+  step: ActionId | null,
   indicatorFailures: (id: IndicatorId) => readonly string[],
 ): readonly string[] {
-  if (dataDiff === null) return entityFailures(modelSnapshot, meta.construct);
-  if (meta.kind === "exogenous") {
-    return meta.construct.indicators.flatMap((indicator) =>
-      indicatorFailures(indicator.observation.id),
-    );
+  if (step === "data_diff" || step === "prepare_data") {
+    return meta.kind === "exogenous"
+      ? meta.construct.indicators.flatMap((i) => indicatorFailures(i.observation.id))
+      : [];
   }
-  return [];
+  return entityFailures(modelSnapshot, meta.construct, step);
 }
 
 /**
@@ -141,6 +144,8 @@ export function LayeredCausalGraph({
   entities,
   simulation = null,
   simulationPaths = null,
+  simulationArms = "both",
+  preparedHistories = null,
   dataDiff = null,
   comparison = null,
   selection,
@@ -182,11 +187,15 @@ export function LayeredCausalGraph({
   const selectNode = (node: EntitySelection) =>
     onSelect(selectedKey === glyphKey(node) ? null : node);
   const spec: SpecView | null = plots ? { plots, selected: selectedKey, select: selectNode } : null;
+  const modelWindow = modelSnapshot.dynamical_model_spec?.time.window;
   const view: StateView = {
     spec,
     geometry: stateGeometry(density),
     zoom,
     simulationPaths,
+    simulationArms,
+    preparedHistories,
+    modelWindow,
     dataDiff,
     selectIndicator: (id) => onSelect({ kind: "indicator", id }),
   };
@@ -206,7 +215,7 @@ export function LayeredCausalGraph({
 
   const indicatorFailures = (id: IndicatorId): readonly string[] => {
     const indicator = entities.indicatorById.get(id);
-    const own = indicator ? entityFailures(modelSnapshot, indicator) : [];
+    const own = indicator ? entityFailures(modelSnapshot, indicator, step) : [];
     if (!dataDiff) return own;
     const variable = dataDiff.variables.find((item) => item.indicator_id === id);
     return [...own, ...predictiveFailures(variable)];
@@ -214,7 +223,10 @@ export function LayeredCausalGraph({
 
   const indicatorActionView: IndicatorActionView = {
     prepared: preparedByIndicator,
+    preparedHistories,
+    modelWindow,
     simulationPaths,
+    simulationArms,
     dataDiff,
     failuresFor: indicatorFailures,
     zoom,
@@ -297,7 +309,12 @@ export function LayeredCausalGraph({
             const select = () => selectNode({ kind: "construct", id: construct.id });
             const status = nodeStatuses.get(construct.id) ?? undefined;
             const state = stateOf(construct);
-            const failures = nodeFailures(meta, modelSnapshot, dataDiff, indicatorFailures);
+            const failures = nodeFailures(
+              meta,
+              modelSnapshot,
+              dataDiff === null ? step : "data_diff",
+              indicatorFailures,
+            );
             const chipReceded =
               (dataDiff !== null && !isCompared(construct, dataDiff)) ||
               (step === "prepare_data" && state.prepared.length === 0);
@@ -378,8 +395,8 @@ export function LayeredCausalGraph({
                   spec={spec}
                   focused={focused}
                   onFocus={setHovered}
-                  failures={edge ? entityFailures(modelSnapshot, edge) : []}
-                  receded={observationAction}
+                  failures={edge ? entityFailures(modelSnapshot, edge, step) : []}
+                  receded={observationAction || step === "simulate"}
                 />
               );
             })}

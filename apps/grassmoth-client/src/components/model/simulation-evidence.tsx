@@ -1,149 +1,210 @@
 import type { SimulationReport } from "@grassmoth/api-types";
 import { Check } from "lucide-react";
-import { useState } from "react";
-import type { ArmChoice } from "@/components/charts/series-adapters";
-import { ALL_DRAWS, type DrawSelection } from "@/lib/hooks/use-visuals";
 import { type ModelEntities, resolveEntity } from "@/lib/model-asset/entities";
 import type { ScopeContext } from "@/lib/model-asset/scope";
-import { formatPlain, humanize } from "@/lib/model-asset/selection";
+import { type EntitySelection, formatPlain, humanize } from "@/lib/model-asset/selection";
+import { DEFAULT_SIMULATION_VIEW } from "@/lib/model-asset/simulation-view";
 import { causalEffect } from "@/lib/simulation-report";
 import { formatModelDate } from "@/lib/utils/format";
-import { Hint, KeyValue, Section, StatusIcon } from "./scope-primitives";
+import { Hint, KeyValue, OwnerLink, Section, StatusIcon } from "./scope-primitives";
 import { SimulationHistory } from "./scopes/recorded-history";
+import { selectionOf } from "./simulation-controls";
 
-type DrawMode = "all" | 24 | 1;
+type SimulationFinding = SimulationReport["findings"][number];
 
-interface SimulationView {
-  readonly mode: DrawMode;
-  readonly start: number;
-  readonly arms: ArmChoice;
-}
+const findingKey = (finding: SimulationFinding) =>
+  `${finding.code}-${typeof finding.subject.target === "string" ? finding.subject.target : finding.subject.target.id}`;
 
-const selectionOf = (view: SimulationView): DrawSelection =>
-  view.mode === "all" ? ALL_DRAWS : { start: view.start, count: view.mode };
-
-function drawModeLabel(mode: DrawMode, total: number): string {
-  if (mode === "all") return `All ${total}`;
-  if (mode === 1) return "One";
-  return `${mode}`;
-}
-
-function Choice({
-  pressed,
-  onClick,
-  children,
-}: {
-  readonly pressed: boolean;
-  readonly onClick: () => void;
-  readonly children: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      onClick={onClick}
-      className="cursor-pointer rounded-[5px] px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.08)]"
-    >
-      {children}
-    </button>
+function targetSelection(
+  target: SimulationFinding["subject"]["target"],
+  entities: ModelEntities,
+): EntitySelection | null {
+  if (typeof target === "string") return null;
+  if (target.kind === "construct") return { kind: "construct", id: target.id };
+  if (target.kind === "indicator") return { kind: "indicator", id: target.id };
+  if (target.kind === "edge") return { kind: "edge", id: target.id };
+  const ownerEdge = entities.edges.find((edge) =>
+    edge.mechanisms.some((mechanism) => mechanism.id === target.id),
   );
+  if (ownerEdge) return { kind: "edge", id: ownerEdge.id, glyph: target.id };
+  const ownerConstruct = entities.constructs.find((construct) =>
+    construct.dynamics.some((mechanism) => mechanism.id === target.id),
+  );
+  return ownerConstruct ? { kind: "construct", id: ownerConstruct.id, glyph: target.id } : null;
 }
 
-/** One control for every chart of the simulation: which draws, and which arms. */
-function SimulationControls({
-  view,
-  onChange,
-  total,
-  paired,
+function entityNameMap(entities: ModelEntities): ReadonlyMap<string, string> {
+  return new Map<string, string>([
+    ...[...entities.constructs, ...entities.indicators].map((entity): [string, string] => [
+      "observation" in entity ? entity.observation.id : entity.id,
+      "observation" in entity ? entity.observation.name : entity.name,
+    ]),
+    ...entities.edges.flatMap((edge): [string, string][] => {
+      const entity = resolveEntity(entities, { kind: "edge", id: edge.id });
+      return entity ? [[edge.id, entity.label]] : [];
+    }),
+  ]);
+}
+
+function FindingItem({
+  finding,
+  entities,
+  names,
+  onSelect,
+  showTarget,
 }: {
-  readonly view: SimulationView;
-  readonly onChange: (view: SimulationView) => void;
-  readonly total: number;
-  readonly paired: boolean;
+  readonly finding: SimulationFinding;
+  readonly entities: ModelEntities;
+  readonly names: ReadonlyMap<string, string>;
+  readonly onSelect: (selection: EntitySelection) => void;
+  readonly showTarget: boolean;
 }) {
-  const page = view.mode === "all" ? total : view.mode;
+  const target = finding.subject.target;
+  const targetId = typeof target === "string" ? target : target.id;
+  const selection = targetSelection(target, entities);
+  const failed = finding.kind === "evaluated" && finding.outcome === "failed";
+  const measured =
+    finding.kind === "evaluated"
+      ? finding.evidence.map((item) => item.display_value || item.value.toLocaleString()).join("; ")
+      : null;
+  const band =
+    finding.kind === "evaluated"
+      ? finding.evidence.map((item) => item.band_label).join("; ")
+      : humanize(finding.reason);
+  const note =
+    finding.kind === "evaluated"
+      ? finding.evidence.map((item) => item.note).join("; ")
+      : finding.detail;
+  const label = humanize(names.get(targetId) ?? targetId);
   return (
-    <div
-      className="flex flex-wrap items-center gap-x-3 gap-y-1.5"
-      role="group"
-      aria-label="Shown draws"
-    >
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-          Draws
-        </span>
-        <div className="inline-flex items-center rounded-md border border-border/80 bg-surface-subtle p-0.5">
-          {(["all", 24, 1] as const).map((mode) => (
-            <Choice
-              key={mode}
-              pressed={view.mode === mode}
-              onClick={() => onChange({ ...view, mode, start: 0 })}
-            >
-              {drawModeLabel(mode, total)}
-            </Choice>
-          ))}
-        </div>
-        {view.mode !== "all" && (
-          <span className="flex items-center gap-1 font-mono text-[10.5px] tabular-nums text-muted-foreground">
-            <button
-              type="button"
-              aria-label="Previous draws"
-              disabled={view.start === 0}
-              className="cursor-pointer rounded px-1 hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-30"
-              onClick={() => onChange({ ...view, start: Math.max(0, view.start - page) })}
-            >
-              ←
-            </button>
-            {view.start + 1}
-            {page > 1 ? `–${Math.min(view.start + page, total)}` : ""} of {total}
-            <button
-              type="button"
-              aria-label="Next draws"
-              disabled={view.start + page >= total}
-              className="cursor-pointer rounded px-1 hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-30"
-              onClick={() => onChange({ ...view, start: view.start + page })}
-            >
-              →
-            </button>
+    <div className="space-y-0.5 border-b border-border/50 pb-2 text-[11px] last:border-b-0 last:pb-0">
+      <div className="flex flex-wrap items-start gap-1.5">
+        <StatusIcon status={finding.kind === "evaluated" ? finding.outcome : "not_evaluated"} />
+        <span className="font-medium text-foreground">{finding.code.replaceAll("_", " ")}</span>
+        {showTarget && targetId !== "whole_model" && (
+          <span className="text-[10.5px] text-muted-foreground">
+            ·{" "}
+            {selection ? <OwnerLink onClick={() => onSelect(selection)}>{label}</OwnerLink> : label}
           </span>
         )}
       </div>
-      {paired && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-            Arms
-          </span>
-          <div className="inline-flex items-center rounded-md border border-border/80 bg-surface-subtle p-0.5">
-            {(
-              [
-                ["both", "Both"],
-                ["reference", "Reference"],
-                ["intervened", "Intervened"],
-              ] as const
-            ).map(([arms, label]) => (
-              <Choice
-                key={arms}
-                pressed={view.arms === arms}
-                onClick={() => onChange({ ...view, arms })}
-              >
-                {label}
-              </Choice>
-            ))}
-          </div>
-        </div>
+      {(measured !== null || band.length > 0) && (
+        <p className="m-0 pl-5 text-[10.5px] leading-snug">
+          {measured !== null && <span className="font-mono text-foreground/90">{measured}</span>}
+          {measured !== null && band.length > 0 && (
+            <span className="text-muted-foreground"> · </span>
+          )}
+          <span className={failed ? "text-destructive" : "text-muted-foreground"}>{band}</span>
+        </p>
+      )}
+      {note.length > 0 && (
+        <p className="m-0 pl-5 text-[10.5px] leading-relaxed text-muted-foreground">{note}</p>
       )}
     </div>
   );
 }
 
+function PredictiveFindings({
+  findings,
+  entities,
+  onSelect,
+  showTarget = true,
+}: {
+  readonly findings: SimulationReport["findings"];
+  readonly entities: ModelEntities;
+  readonly onSelect: (selection: EntitySelection) => void;
+  readonly showTarget?: boolean;
+}) {
+  const names = entityNameMap(entities);
+  if (findings.length === 0) return null;
+  const failed = findings.filter(
+    (finding) => finding.kind === "evaluated" && finding.outcome === "failed",
+  );
+  const rest = findings.filter(
+    (finding) => finding.kind !== "evaluated" || finding.outcome !== "failed",
+  );
+  const passedCount = rest.filter(
+    (finding) => finding.kind === "evaluated" && finding.outcome === "passed",
+  ).length;
+  const skippedCount = rest.length - passedCount;
+  const summaryParts = [
+    passedCount > 0 ? `${passedCount} passed` : null,
+    skippedCount > 0 ? `${skippedCount} not evaluated` : null,
+  ].flatMap((part) => (part ? [part] : []));
+  return (
+    <div className="space-y-2">
+      {failed.map((finding) => (
+        <FindingItem
+          key={findingKey(finding)}
+          finding={finding}
+          entities={entities}
+          names={names}
+          onSelect={onSelect}
+          showTarget={showTarget}
+        />
+      ))}
+      {rest.length > 0 && (
+        <details>
+          <summary className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground">
+            {passedCount > 0 ? (
+              <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+            ) : (
+              <StatusIcon status="not_evaluated" />
+            )}
+            <span>{summaryParts.join(" · ")}</span>
+          </summary>
+          <div className="mt-2 space-y-2">
+            {rest.map((finding) => (
+              <FindingItem
+                key={findingKey(finding)}
+                finding={finding}
+                entities={entities}
+                names={names}
+                onSelect={onSelect}
+                showTarget={showTarget}
+              />
+            ))}
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+/** Simulation checks scoped strictly to one selected construct, indicator, or edge. */
+export function EntitySimulationChecks({
+  context,
+  targetId,
+}: {
+  readonly context: ScopeContext;
+  readonly targetId: string;
+}) {
+  const findings = (context.modelSnapshot.simulation?.findings ?? []).filter((finding) => {
+    const target = finding.subject.target;
+    return typeof target !== "string" && target.id === targetId;
+  });
+  if (findings.length === 0) return null;
+  return (
+    <Section title="Simulation checks" wide>
+      <PredictiveFindings
+        findings={findings}
+        entities={context.entities}
+        onSelect={context.select}
+        showTarget={false}
+      />
+    </Section>
+  );
+}
+
 /**
- * The selected simulation: the question's outcome first, then every state and simulated
- * observation in the same chart, all following one draw and arm control.
+ * Whole-simulation model scope: the question's outcome (plus certified causal effect) and
+ * simulation checks. Every other state & indicator trajectory lives on the graph above, driven by
+ * the shared Draws/Arms controls, and opens at full resolution when selected.
  */
 export function SimulationEvidence({ context }: { readonly context: ScopeContext }) {
   const { modelSnapshot, entities } = context;
   const simulation = modelSnapshot.simulation;
-  const [view, setView] = useState<SimulationView>({ mode: "all", start: 0, arms: "both" });
+  const view = context.simulationView ?? DEFAULT_SIMULATION_VIEW;
   const selection = selectionOf(view);
   if (!simulation) {
     return (
@@ -174,25 +235,22 @@ export function SimulationEvidence({ context }: { readonly context: ScopeContext
           <div className="space-y-0.5 text-[10.5px] text-foreground/90">
             {report.evidence.assignments.map((event) => (
               <p key={`${event.target}-${event.time}`} className="m-0">
-                {timeLabel(event.time)}: set {names.get(event.target) ?? event.target} to{" "}
-                {event.value}
+                {timeLabel(event.time)}: set{" "}
+                <OwnerLink onClick={() => context.select({ kind: "construct", id: event.target })}>
+                  {names.get(event.target) ?? event.target}
+                </OwnerLink>{" "}
+                to {event.value}
               </p>
             ))}
           </div>
         )}
-        <SimulationControls
-          view={view}
-          onChange={setView}
-          total={report.evidence.draws}
-          paired={report.evidence.arms.kind === "paired"}
-        />
         {simulatedOutcome ? (
           <SimulationHistory
             {...chart}
             id={simulatedOutcome}
             kind="states"
             title={names.get(simulatedOutcome) ?? simulatedOutcome}
-            height={190}
+            height={176}
           />
         ) : (
           <Hint>The question names no simulated outcome.</Hint>
@@ -227,149 +285,15 @@ export function SimulationEvidence({ context }: { readonly context: ScopeContext
           "kind" in report.evidence.arms.causal && <Hint>{report.evidence.arms.causal.detail}</Hint>
         )}
       </Section>
-      <Section title="States" wide>
-        <div className="grid grid-cols-2 gap-2.5">
-          {report.evidence.state_ids
-            .filter((id) => id !== simulatedOutcome)
-            .map((id) => (
-              <SimulationHistory
-                key={id}
-                {...chart}
-                id={id}
-                kind="states"
-                title={names.get(id) ?? id}
-                height={96}
-              />
-            ))}
-        </div>
-      </Section>
-      <Section title="Simulated observations" wide>
-        <div className="grid grid-cols-2 gap-2.5">
-          {report.evidence.observation_layout.variables.map((variable) => (
-            <SimulationHistory
-              key={variable.id}
-              {...chart}
-              id={variable.id}
-              kind="indicators"
-              title={humanize(variable.name)}
-              height={96}
-            />
-          ))}
-        </div>
-      </Section>
       {report.findings.length > 0 && (
         <Section title="Simulation checks" wide>
-          <PredictiveFindings findings={report.findings} entities={entities} />
+          <PredictiveFindings
+            findings={report.findings}
+            entities={entities}
+            onSelect={context.select}
+          />
         </Section>
       )}
     </>
-  );
-}
-
-type SimulationFinding = SimulationReport["findings"][number];
-
-const findingKey = (finding: SimulationFinding) =>
-  `${finding.code}-${typeof finding.subject.target === "string" ? finding.subject.target : finding.subject.target.id}`;
-
-function FindingItem({
-  finding,
-  names,
-}: {
-  readonly finding: SimulationFinding;
-  readonly names: ReadonlyMap<string, string>;
-}) {
-  const target =
-    typeof finding.subject.target === "string" ? finding.subject.target : finding.subject.target.id;
-  const failed = finding.kind === "evaluated" && finding.outcome === "failed";
-  const measured =
-    finding.kind === "evaluated"
-      ? finding.evidence.map((item) => item.display_value || item.value.toLocaleString()).join("; ")
-      : null;
-  const band =
-    finding.kind === "evaluated"
-      ? finding.evidence.map((item) => item.band_label).join("; ")
-      : humanize(finding.reason);
-  const note =
-    finding.kind === "evaluated"
-      ? finding.evidence.map((item) => item.note).join("; ")
-      : finding.detail;
-  return (
-    <div className="space-y-0.5 border-b border-border/50 pb-2 text-[11px] last:border-b-0 last:pb-0">
-      <div className="flex items-start gap-1.5">
-        <StatusIcon status={finding.kind === "evaluated" ? finding.outcome : "not_evaluated"} />
-        <span className="font-medium text-foreground">{finding.code.replaceAll("_", " ")}</span>
-        {target !== "whole_model" && (
-          <span className="truncate text-[10.5px] text-muted-foreground">
-            · {humanize(names.get(target) ?? target)}
-          </span>
-        )}
-      </div>
-      {(measured !== null || band.length > 0) && (
-        <p className="m-0 pl-5 text-[10.5px] leading-snug">
-          {measured !== null && <span className="font-mono text-foreground/90">{measured}</span>}
-          {measured !== null && band.length > 0 && (
-            <span className="text-muted-foreground"> · </span>
-          )}
-          <span className={failed ? "text-destructive" : "text-muted-foreground"}>{band}</span>
-        </p>
-      )}
-      {note.length > 0 && (
-        <p className="m-0 pl-5 text-[10.5px] leading-relaxed text-muted-foreground">{note}</p>
-      )}
-    </div>
-  );
-}
-
-export function PredictiveFindings({
-  findings,
-  entities,
-}: {
-  readonly findings: SimulationReport["findings"];
-  readonly entities: ModelEntities;
-}) {
-  const names = new Map<string, string>([
-    ...[...entities.constructs, ...entities.indicators].map((entity): [string, string] => [
-      "observation" in entity ? entity.observation.id : entity.id,
-      "observation" in entity ? entity.observation.name : entity.name,
-    ]),
-    ...entities.edges.flatMap((edge): [string, string][] => {
-      const entity = resolveEntity(entities, { kind: "edge", id: edge.id });
-      return entity ? [[edge.id, entity.label]] : [];
-    }),
-  ]);
-  if (findings.length === 0) return null;
-  const failed = findings.filter(
-    (finding) => finding.kind === "evaluated" && finding.outcome === "failed",
-  );
-  const rest = findings.filter(
-    (finding) => finding.kind !== "evaluated" || finding.outcome !== "failed",
-  );
-  const passedCount = rest.filter(
-    (finding) => finding.kind === "evaluated" && finding.outcome === "passed",
-  ).length;
-  const skippedCount = rest.length - passedCount;
-  const summaryParts = [
-    passedCount > 0 ? `${passedCount} passed` : null,
-    skippedCount > 0 ? `${skippedCount} not evaluated` : null,
-  ].flatMap((part) => (part ? [part] : []));
-  return (
-    <div className="space-y-2">
-      {failed.map((finding) => (
-        <FindingItem key={findingKey(finding)} finding={finding} names={names} />
-      ))}
-      {rest.length > 0 && (
-        <details>
-          <summary className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground">
-            <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
-            <span>{summaryParts.join(" · ")}</span>
-          </summary>
-          <div className="mt-2 space-y-2">
-            {rest.map((finding) => (
-              <FindingItem key={findingKey(finding)} finding={finding} names={names} />
-            ))}
-          </div>
-        </details>
-      )}
-    </div>
   );
 }

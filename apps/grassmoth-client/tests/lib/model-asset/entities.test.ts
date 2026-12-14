@@ -66,7 +66,8 @@ describe("scoped model inspection", () => {
       },
     };
     expect(entityFailures(modelSnapshot, indicator)).toEqual(["Data quality: outcome_reading"]);
-    expect(entityFailures(modelSnapshot, outcome)).toEqual(["Data quality: outcome_reading"]);
+    // Indicator findings stay on the indicator and do not bubble onto its construct.
+    expect(entityFailures(modelSnapshot, outcome)).toEqual([]);
     expect(entityFailures(modelSnapshot, treatment)).toEqual([
       "Identification against ★: treatment",
     ]);

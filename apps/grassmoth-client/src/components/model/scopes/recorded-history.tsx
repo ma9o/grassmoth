@@ -207,7 +207,7 @@ export function ObservationPlots({
           />
         )}
       </ChartFigure>
-      {readNumericalArray(data.empirical.values).values.length > 0 && (
+      {readNumericalArray(data.empirical.values).values.length > 1 && (
         <EmpiricalPlot points={data.empirical} label={data.label} xLabel="Observed value" />
       )}
     </>

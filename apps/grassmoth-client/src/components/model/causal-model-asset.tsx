@@ -7,7 +7,7 @@ import type {
   TimelineRevision,
 } from "@grassmoth/api-types";
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { LayeredCausalGraph } from "@/components/dag/layered/layered-causal-graph";
 import { graphEntities } from "@/lib/dag/layered-model";
 import { type UseActionPoll, useActionPoll as useActionPollFor } from "@/lib/hooks/use-action-poll";
@@ -15,7 +15,8 @@ import { useDataComparison } from "@/lib/hooks/use-data-comparison";
 import { useModelSnapshot } from "@/lib/hooks/use-model-snapshot";
 import type { StudyJournal } from "@/lib/hooks/use-study-journal";
 import { useTimelineNavigation } from "@/lib/hooks/use-timeline-navigation";
-import { useSimulationPaths } from "@/lib/hooks/use-visuals";
+import { ALL_DRAWS, usePreparedHistories, useSimulationPaths } from "@/lib/hooks/use-visuals";
+import { DEFAULT_SIMULATION_VIEW, type SimulationView } from "@/lib/model-asset/simulation-view";
 import type { TimelineNavigation } from "@/lib/model-asset/timeline-location";
 import {
   type SnapshotReader,
@@ -23,10 +24,11 @@ import {
   useWorkbenchSnapshots,
 } from "@/lib/model-asset/use-workbench";
 import { ActionRecord } from "./action-record";
-import { ComparisonPreview } from "./comparison-preview";
 import { DetailsPane } from "./details-pane";
+import { selectionOf } from "./simulation-controls";
 import { VersionScrubber } from "./version-scrubber";
-import { PaneToggle, WorkbenchPanes } from "./workbench-panes";
+import { GraphPaneHeader, WorkbenchHeader } from "./workbench-header";
+import { WorkbenchPanes } from "./workbench-panes";
 
 export interface CausalModelAssetViewProps {
   readonly workspaceId: string;
@@ -65,21 +67,7 @@ export function CausalModelAssetView(props: CausalModelAssetViewProps) {
       props.attempts.find((entry) => entry.record.seq === focusSeq) ?? props.attempts.at(-1);
     return (
       <div className="flex h-dvh flex-col bg-background">
-        <header className="flex flex-none items-center gap-2.5 border-b border-border/80 bg-card px-4 py-2">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-[13px] font-semibold tracking-tight text-foreground hover:text-foreground/80"
-          >
-            <span aria-hidden="true" className="size-2 rounded-full bg-primary/80" />
-            Grassmoth
-          </Link>
-          <span aria-hidden="true" className="text-border">
-            /
-          </span>
-          <span className="rounded-md border border-border/80 bg-surface-subtle px-2 py-0.5 font-mono text-[10.5px] font-medium tracking-wider text-muted-foreground">
-            {props.workspaceId}
-          </span>
-        </header>
+        <WorkbenchHeader workspaceId={props.workspaceId} />
         <VersionScrubber
           ticks={props.attempts}
           dependencies={props.dependencies}
@@ -118,6 +106,17 @@ export function CausalModelAssetView(props: CausalModelAssetViewProps) {
       focusSeq={focusSeq}
     />
   );
+}
+
+function appliedDataDiffReport(
+  tick: TimelineRevision | undefined,
+  result: ActionSuccess | undefined,
+) {
+  return tick?.record.attempt.action === "data_diff" &&
+    tick.record.attempt.outcome.status === "applied" &&
+    result?.action === "data_diff"
+    ? result.body.report
+    : null;
 }
 
 function ModelRevision({
@@ -167,21 +166,30 @@ function ModelRevision({
     result,
     viewAt: navigation.viewAt,
   });
-  const recordedPaths = useSimulationPaths(modelSnapshot);
+  const [simulationState, setSimulationState] = useState<{
+    readonly seq: number;
+    readonly view: SimulationView;
+  }>({ seq: focusSeq, view: DEFAULT_SIMULATION_VIEW });
+  const simulationView =
+    simulationState.seq === focusSeq ? simulationState.view : DEFAULT_SIMULATION_VIEW;
+  const setSimulationView = (view: SimulationView) => setSimulationState({ seq: focusSeq, view });
   const tick = ticks.find((item) => item.record.seq === focusSeq);
-  const dataReport =
-    tick?.record.attempt.action === "data_diff" &&
-    tick.record.attempt.outcome.status === "applied" &&
-    result?.action === "data_diff"
-      ? result.body.report
-      : null;
+  const step = tick?.record.attempt.action ?? null;
+  const recordedPaths = useSimulationPaths(
+    modelSnapshot,
+    step === "simulate" ? selectionOf(simulationView) : ALL_DRAWS,
+  );
+  const preparedHistories = usePreparedHistories(modelSnapshot, step === "prepare_data");
+  const dataReport = appliedDataDiffReport(tick, result);
   const dataComparison = useDataComparison(workspaceId, dataReport, attempts);
   const dataDiff = dataComparison.data;
-  const context = { ...versionContext, dataDiff };
+  const context = { ...versionContext, dataDiff, step, simulationView };
   const recordedComparison = result?.action === "model_diff" ? result.body : null;
   const comparisonFailure = compared.error ?? comparisonError;
-  // Nodes chart what the viewed version's action produced.
-  const step = tick?.record.attempt.action ?? null;
+  const hasGraph =
+    graphEntities(context.entities).constructs.length > 0 ||
+    activeComparison !== null ||
+    recordedComparison !== null;
 
   return (
     <div
@@ -193,24 +201,7 @@ function ModelRevision({
         }
       }}
     >
-      <header className="flex flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/80 bg-card px-4 py-2">
-        <Link
-          href="/"
-          className="inline-flex flex-none items-center gap-1.5 text-[13px] font-semibold tracking-tight text-foreground transition-colors hover:text-foreground/75"
-        >
-          <span aria-hidden="true" className="size-2 rounded-full bg-primary/80" />
-          Grassmoth
-        </Link>
-        <span aria-hidden="true" className="flex-none text-border">
-          /
-        </span>
-        <span className="flex-none rounded-md border border-border/80 bg-surface-subtle px-2 py-0.5 font-mono text-[10.5px] font-medium tracking-wider text-muted-foreground">
-          {workspaceId}
-        </span>
-        <div className="min-w-0 flex-1 border-border/70 text-[12.5px] leading-snug text-foreground/90 lg:border-l lg:pl-3">
-          {question ?? "Untitled causal model"}
-        </div>
-      </header>
+      <WorkbenchHeader workspaceId={workspaceId} question={question ?? "Untitled causal model"} />
       <VersionScrubber
         ticks={ticks}
         dependencies={dependencies}
@@ -237,23 +228,19 @@ function ModelRevision({
               aria-label="Causal graph"
               className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/90 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
             >
-              <div className="flex min-h-10 flex-none flex-wrap items-center gap-2 border-b border-border/80 bg-surface-subtle/80 px-3.5 py-1">
-                <h1 className="mr-auto text-[12.5px] font-semibold tracking-[-0.01em] text-foreground">
-                  Causal model
-                </h1>
-                {activeComparison ? (
-                  <ComparisonPreview
-                    playhead={playhead}
-                    comparison={activeComparison}
-                    report={compared.data}
-                    onRetainPreview={retainPreview}
-                    onEndPreview={endPreview}
-                    onToggle={toggleComparison}
-                    onDismiss={dismissComparison}
-                  />
-                ) : null}
-                <PaneToggle title="causal model" />
-              </div>
+              <GraphPaneHeader
+                step={step}
+                simulationResult={simulationResult}
+                simulationView={simulationView}
+                onSimulationView={setSimulationView}
+                playhead={playhead}
+                activeComparison={activeComparison}
+                comparedReport={compared.data}
+                onRetainPreview={retainPreview}
+                onEndPreview={endPreview}
+                onToggleComparison={toggleComparison}
+                onDismissComparison={dismissComparison}
+              />
               <div
                 className="relative min-h-0 flex-1 overflow-hidden"
                 onPointerEnter={retainPreview}
@@ -278,14 +265,14 @@ function ModelRevision({
                         : "No saved comparison for these model versions.")}
                   </p>
                 )}
-                {graphEntities(context.entities).constructs.length > 0 ||
-                activeComparison ||
-                recordedComparison ? (
+                {hasGraph ? (
                   <LayeredCausalGraph
                     modelSnapshot={modelSnapshot}
                     entities={context.entities}
                     simulation={step === "simulate" ? simulationResult : null}
                     simulationPaths={step === "simulate" ? (recordedPaths.data ?? null) : null}
+                    simulationArms={simulationView.arms}
+                    preparedHistories={step === "prepare_data" ? preparedHistories.data : null}
                     dataDiff={dataDiff}
                     step={step}
                     selection={selection}

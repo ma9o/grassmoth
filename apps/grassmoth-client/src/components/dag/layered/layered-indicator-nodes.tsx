@@ -1,23 +1,34 @@
-import type { IndicatorEmpiricalProfile, IndicatorId } from "@grassmoth/api-types";
+import type {
+  DynamicalModelSpec,
+  IndicatorEmpiricalProfile,
+  IndicatorId,
+} from "@grassmoth/api-types";
 import { CHART_COLORS, cssColor } from "@/components/charts/chart-tokens";
 import { DrawsChart } from "@/components/charts/draws-chart";
-import { linearScale, padDomain } from "@/components/charts/plot-geometry";
-import { ProfileMarks, profileDomain, profileSummary } from "@/components/charts/profile-strip";
-import { dataComparisonChart, pathLayers } from "@/components/charts/series-adapters";
+import { profileSummary } from "@/components/charts/profile-strip";
+import {
+  type ArmChoice,
+  dataComparisonChart,
+  pathLayers,
+} from "@/components/charts/series-adapters";
 import { SpecLawChart } from "@/components/charts/spec-chart";
 import { INDICATOR_LINE_HEIGHT, type IndicatorBox } from "@/lib/dag/indicator-layout";
 import { DAG_COLORS } from "@/lib/dag/palette";
 import type { FocusedParts, GraphFocus } from "@/lib/dag/selection";
+import type { PreparedHistoryView } from "@/lib/hooks/use-visuals";
 import type { DataComparisonView, DataVariableView } from "@/lib/model-asset/data-comparison";
 import type { PathSeriesView, SimulationPathsView } from "@/lib/model-asset/result-values";
 import { humanize } from "@/lib/model-asset/selection";
-import { formatScaleValue, type ValueScale } from "@/lib/model-asset/value-scale";
+import { preparedTimeWindow } from "./layered-card-strip";
 import { WarningMark } from "./layered-graph-marks";
 import { glyphControls, type SpecView } from "./layered-spec-glyphs";
 
 export interface IndicatorActionView {
   readonly prepared: ReadonlyMap<IndicatorId, IndicatorEmpiricalProfile> | null;
+  readonly preparedHistories: ReadonlyMap<IndicatorId, PreparedHistoryView> | null;
+  readonly modelWindow: DynamicalModelSpec["time"]["window"] | undefined;
   readonly simulationPaths: SimulationPathsView | null;
+  readonly simulationArms: ArmChoice;
   readonly dataDiff: DataComparisonView | null;
   readonly failuresFor: (id: IndicatorId) => readonly string[];
   readonly zoom: number;
@@ -43,65 +54,12 @@ function indicatorOpacity({
   return 1;
 }
 
-function PreparedProfilePlot({
-  profile,
-  scale,
-  width,
-  chartTop,
-  chartHeight,
-}: {
-  readonly profile: IndicatorEmpiricalProfile;
-  readonly scale: ValueScale;
-  readonly width: number;
-  readonly chartTop: number;
-  readonly chartHeight: number;
-}) {
-  const domain = profileDomain(profile, []);
-  const textColor = cssColor(CHART_COLORS.axis);
-  if (!domain) {
-    return (
-      <text x={10} y={chartTop + chartHeight / 2} fontSize={8.5} fill={textColor}>
-        No finite observations
-      </text>
-    );
-  }
-  const left = 10;
-  const right = width - 10;
-  const labelY = chartTop + chartHeight - 1;
-  return (
-    <g pointerEvents="none">
-      <ProfileMarks
-        profile={profile}
-        values={[]}
-        x={linearScale(padDomain(domain, 0.02), [left, right])}
-        top={chartTop + 6}
-        height={chartHeight - 18}
-      />
-      <g fill={textColor} fontSize={7.5}>
-        {domain[0] === domain[1] ? (
-          <text x={width / 2} y={labelY} textAnchor="middle">
-            {formatScaleValue(domain[0], scale)}
-          </text>
-        ) : (
-          <>
-            <text x={left} y={labelY}>
-              {formatScaleValue(domain[0], scale)}
-            </text>
-            <text x={right} y={labelY} textAnchor="end">
-              {formatScaleValue(domain[1], scale)}
-            </text>
-          </>
-        )}
-      </g>
-    </g>
-  );
-}
-
 function IndicatorChartBody({
   box,
   chartTop,
   variable,
   readings,
+  preparedHistory,
   profile,
   actionView,
 }: {
@@ -109,10 +67,11 @@ function IndicatorChartBody({
   readonly chartTop: number;
   readonly variable: DataVariableView | undefined;
   readonly readings: PathSeriesView | undefined;
+  readonly preparedHistory: PreparedHistoryView | undefined;
   readonly profile: IndicatorEmpiricalProfile | undefined;
   readonly actionView: IndicatorActionView;
 }) {
-  const { simulationPaths, zoom } = actionView;
+  const { simulationPaths, simulationArms, modelWindow, zoom } = actionView;
   if (variable) {
     return (
       <foreignObject
@@ -146,7 +105,7 @@ function IndicatorChartBody({
           resolution={zoom}
           times={simulationPaths.times}
           timeOrigin={simulationPaths.time_origin}
-          layers={pathLayers(readings, "both", true)}
+          layers={pathLayers(readings, simulationArms, true)}
           frame={readings.frame}
           levels={readings.levels}
           label={`${humanize(readings.label)}: saved readings`}
@@ -154,15 +113,46 @@ function IndicatorChartBody({
       </foreignObject>
     );
   }
+  if (preparedHistory) {
+    return (
+      <foreignObject
+        x={8}
+        y={chartTop}
+        width={box.width - 16}
+        height={box.chartHeight}
+        pointerEvents="none"
+      >
+        <DrawsChart
+          compact
+          height={box.chartHeight}
+          resolution={zoom}
+          times={preparedHistory.times}
+          timeOrigin={preparedHistory.time_origin}
+          layers={[]}
+          observed={{
+            label: preparedHistory.label,
+            values: preparedHistory.values,
+            supportStart: preparedHistory.support_start,
+            supportEnd: preparedHistory.support_end,
+          }}
+          levels={preparedHistory.levels}
+          timeWindow={preparedTimeWindow(preparedHistory, modelWindow)}
+          label={`${humanize(preparedHistory.label)}: prepared observations`}
+        />
+      </foreignObject>
+    );
+  }
   if (profile) {
     return (
-      <PreparedProfilePlot
-        profile={profile}
-        scale={box.distribution.law.scale}
-        width={box.width}
-        chartTop={chartTop}
-        chartHeight={box.chartHeight}
-      />
+      <text
+        x={10}
+        y={chartTop + box.chartHeight / 2}
+        fontSize={8.5}
+        fill={cssColor(CHART_COLORS.axis)}
+        pointerEvents="none"
+      >
+        {profile.n_obs === 0 ? "No finite observations" : "Loading observations…"}
+      </text>
     );
   }
   return (
@@ -230,6 +220,8 @@ function IndicatorNode({
   const chartTop = box.height - box.chartHeight - 4;
   const variable = actionView.dataDiff?.variables.find((item) => item.indicator_id === box.id);
   const readings = actionView.dataDiff ? undefined : actionView.simulationPaths?.indicators[box.id];
+  const preparedHistory =
+    actionView.dataDiff || readings ? undefined : actionView.preparedHistories?.get(box.id);
   const profile = actionView.dataDiff || readings ? undefined : actionView.prepared?.get(box.id);
   const failures = actionView.failuresFor(box.id);
   const opacity = indicatorOpacity({
@@ -285,6 +277,7 @@ function IndicatorNode({
         chartTop={chartTop}
         variable={variable}
         readings={readings}
+        preparedHistory={preparedHistory}
         profile={profile}
         actionView={actionView}
       />

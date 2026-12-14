@@ -353,13 +353,20 @@ export function VersionScrubber({
                     failed={node.failed}
                     size={14}
                   />
-                  <span
-                    className={cn(
-                      "font-mono text-[11px] tracking-[-0.01em]",
-                      current ? "font-semibold text-foreground" : "text-foreground/85",
-                    )}
-                  >
-                    {node.tick.commit_id.slice(0, 7)}
+                  <span className="flex min-w-0 flex-col leading-tight">
+                    <span
+                      className={cn(
+                        "truncate text-[11px] tracking-[-0.01em]",
+                        current
+                          ? "font-semibold text-foreground"
+                          : "font-medium text-foreground/90",
+                      )}
+                    >
+                      {node.tick.record.attempt.action}
+                    </span>
+                    <span className="font-mono text-[9.5px] text-muted-foreground">
+                      {node.tick.commit_id.slice(0, 7)}
+                    </span>
                   </span>
                 </Link>
                 <PinToggle

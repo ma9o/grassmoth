@@ -5,6 +5,7 @@ import type { ScopeContext } from "@/lib/model-asset/scope";
 import { formatFillNull, humanize } from "@/lib/model-asset/selection";
 import { measurementScale } from "@/lib/model-asset/value-scale";
 import { Hint, KeyValue, Section, StatusIcon } from "../scope-primitives";
+import { EntitySimulationChecks } from "../simulation-evidence";
 import { SimulatedHistory } from "./law-sections";
 import { Reasoning } from "./reasoning";
 import { ObservationPlots } from "./recorded-history";
@@ -75,10 +76,21 @@ export function IndicatorScope({
   readonly context: ScopeContext;
   readonly id: IndicatorId;
 }) {
-  const scope = indicatorPresentation(context, id);
+  const step = context.step ?? null;
+  const scope = indicatorPresentation(context, id, step);
   if (!scope) return null;
   const { indicator, audit, likelihood, findings } = scope;
-  const metadata = context.modelSnapshot.metadata;
+
+  if (step === "simulate") {
+    return (
+      <>
+        <SimulatedHistory context={context} id={id} kind="indicators" />
+        <EntitySimulationChecks context={context} targetId={id} />
+      </>
+    );
+  }
+
+  const metadata = step === "prepare_data" ? context.modelSnapshot.metadata : null;
   const preparation = metadata?.preparation.variables.find(
     (variable) => variable.observation.id === id,
   );
@@ -90,11 +102,15 @@ export function IndicatorScope({
   );
   return (
     <>
-      <SimulatedHistory context={context} id={id} kind="indicators" />
-      {(preparation !== undefined || audit !== null) && (
+      {step === "prepare_data" && (preparation !== undefined || audit !== null) && (
         <Section title="Observations" wide={preparation !== undefined}>
           {audit && <ValidationBlock audit={audit} findings={findings} />}
           {preparation && <ObservationPlots modelSnapshot={context.modelSnapshot} id={id} />}
+        </Section>
+      )}
+      {step === "fit" && audit !== null && audit.findings.length > 0 && (
+        <Section title="Data compatibility">
+          <ValidationBlock audit={audit} findings={findings} />
         </Section>
       )}
       <Section title="Measurement">

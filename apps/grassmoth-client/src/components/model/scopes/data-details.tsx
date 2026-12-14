@@ -1,3 +1,9 @@
+import type {
+  IndicatorId,
+  ObservationSpec,
+  PosteriorPredictiveChecks,
+  PPCTestStat,
+} from "@grassmoth/api-types";
 import { PPCWarningsTable } from "@/components/analysis-widgets/posterior/ppc-warnings-table";
 import { ChartFigure } from "@/components/charts/chart-figure";
 import { CHART_COLORS, chainColor, cssColor } from "@/components/charts/chart-tokens";
@@ -5,15 +11,312 @@ import { DistributionChart } from "@/components/charts/distribution-chart";
 import { DrawsChart } from "@/components/charts/draws-chart";
 import { extentOf } from "@/components/charts/plot-geometry";
 import { dataComparisonChart } from "@/components/charts/series-adapters";
+import type { SummaryStatData } from "@/components/charts/stat-strip";
 import type { DataComparisonView, DataVariableView } from "@/lib/model-asset/data-comparison";
 import type { ScopeContext } from "@/lib/model-asset/scope";
 import { type EntitySelection, humanize } from "@/lib/model-asset/selection";
-import { formatModelDate } from "@/lib/utils/format";
-import { Hint, Section, StatusIcon } from "../scope-primitives";
-import { ObservationPlots } from "./recorded-history";
+import { formatNumber, formatSignificant } from "@/lib/utils/format";
+import { Hint, OwnerLink, Section, StatusIcon } from "../scope-primitives";
+import { PointChangesSection, VariableStatisticsSection } from "./data-comparison-stats";
 
 function comparisonEvaluation(variable: DataVariableView) {
   return variable.predictive?.evaluation ?? null;
+}
+
+function variableDefinition(
+  variable: DataVariableView,
+): ObservationSpec<string | null> | undefined {
+  return [...variable.left, ...variable.right].flatMap((history) => history?.variable ?? []).at(0);
+}
+
+function variableFindingsText(variable: DataVariableView): readonly string[] {
+  const evaluation = comparisonEvaluation(variable);
+  const direct = variable.findings
+    .filter((finding) => finding.kind === "not_evaluated" || finding.outcome === "failed")
+    .map((finding) => (finding.kind === "evaluated" ? finding.evidence : finding.detail));
+  return evaluation && "kind" in evaluation ? [...direct, evaluation.detail] : direct;
+}
+
+function HistoryLegend({ variable }: { readonly variable: DataVariableView }) {
+  const isPredictive = variable.predictive !== null;
+  const hasChanges = variable.changes.length > 0;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-muted-foreground">
+      {isPredictive ? (
+        <>
+          <span className="inline-flex items-center gap-1">
+            <span
+              aria-hidden="true"
+              className="size-1.5 rounded-full"
+              style={{ background: cssColor(CHART_COLORS.observed) }}
+            />
+            Observed
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span
+              aria-hidden="true"
+              className="h-0.5 w-2.5 rounded-full"
+              style={{ background: cssColor(CHART_COLORS.replicate) }}
+            />
+            Replicates
+          </span>
+        </>
+      ) : (
+        <>
+          <span className="inline-flex items-center gap-1">
+            <span
+              aria-hidden="true"
+              className="h-0.5 w-2.5 rounded-full"
+              style={{ background: cssColor(chainColor(0)) }}
+            />
+            Left
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span
+              aria-hidden="true"
+              className="h-0.5 w-2.5 rounded-full"
+              style={{ background: cssColor(chainColor(1)) }}
+            />
+            Right
+          </span>
+        </>
+      )}
+      {hasChanges && (
+        <span className="inline-flex items-center gap-1.5">
+          <span style={{ color: cssColor(CHART_COLORS.added) }}>added</span>
+          <span style={{ color: cssColor(CHART_COLORS.removed) }}>removed</span>
+          <span style={{ color: cssColor(CHART_COLORS.revised) }}>revised</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function ChecksList({ checks }: { readonly checks: PosteriorPredictiveChecks }) {
+  if (checks.findings.length === 0) return null;
+  return (
+    <div className="space-y-1 border-t border-border/50 pt-1.5 text-[11px]">
+      {checks.findings.map((finding) => (
+        <div key={finding.code} className="flex items-start gap-1.5">
+          <StatusIcon status={finding.kind === "evaluated" ? finding.outcome : "not_evaluated"} />
+          <div className="min-w-0 leading-snug">
+            <span className="font-medium text-foreground">{humanize(finding.code)}</span>
+            {finding.kind === "evaluated" ? (
+              <>
+                <span className="ml-1.5 font-mono text-[10.5px] text-foreground/90">
+                  {formatNumber(finding.evidence.value)}
+                </span>
+                <p className="m-0 text-[10.5px] text-muted-foreground">{finding.evidence.note}</p>
+              </>
+            ) : (
+              <p className="m-0 text-[10.5px] text-muted-foreground">{finding.detail}</p>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Entity-scoped deep dive for one compared indicator: zoomable history, checks, unified stats, and changes. */
+function VariableComparison({ variable }: { readonly variable: DataVariableView }) {
+  const definition = variableDefinition(variable);
+  const evaluation = comparisonEvaluation(variable);
+  const checks = evaluation && !("kind" in evaluation) ? evaluation : null;
+  const chart = dataComparisonChart(variable);
+  const span = extentOf(chart.times);
+  const findings = variableFindingsText(variable);
+  return (
+    <>
+      <Section title={humanize(definition?.name ?? variable.indicator_id)} wide>
+        <ChartFigure
+          title="Every saved history"
+          legend={<HistoryLegend variable={variable} />}
+          height={152}
+          {...(span ? { timeline: { domain: span, origin: chart.timeOrigin } } : {})}
+        >
+          {(view) => <DrawsChart {...chart} height={view.height} timeWindow={view.timeWindow} />}
+        </ChartFigure>
+        {findings.map((reason) => (
+          <Hint key={reason} issue>
+            {reason}
+          </Hint>
+        ))}
+        {checks && <ChecksList checks={checks} />}
+      </Section>
+      <VariableStatisticsSection variable={variable} checks={checks} />
+      <PointChangesSection variable={variable} definition={definition} />
+    </>
+  );
+}
+
+const SUMMARY_STAT_NAMES: readonly PPCTestStat["stat_name"][] = ["mean", "sd", "min", "max"];
+
+function summaryStatName(name: string): PPCTestStat["stat_name"] | undefined {
+  return SUMMARY_STAT_NAMES.find((item) => item === name);
+}
+
+function fallbackSummaryStats(
+  report: DataComparisonView,
+  ppcStats: readonly PPCTestStat[],
+): readonly SummaryStatData[] {
+  const covered = new Set(ppcStats.map((stat) => `${stat.indicator_id}:${stat.stat_name}`));
+  return report.variables.flatMap((variable) => {
+    const refSide = variable.predictive?.reference_side ?? "left";
+    return variable.statistics.flatMap((stat): readonly SummaryStatData[] => {
+      const statName = summaryStatName(stat.statistic);
+      if (!statName) return [];
+      if (covered.has(`${variable.indicator_id}:${statName}`)) return [];
+      const obsSide = refSide === "left" ? stat.left : stat.right;
+      const repSide = refSide === "left" ? stat.right : stat.left;
+      const obsValues = obsSide.flatMap((value) => (value === null ? [] : [value]));
+      const repValues = repSide.flatMap((value) => (value === null ? [] : [value]));
+      if (repValues.length === 0) return [];
+      return [
+        {
+          indicator_id: variable.indicator_id,
+          stat_name: statName,
+          observed_value: obsValues.at(0) ?? null,
+          rep_values: repValues,
+          frame: extentOf([...obsValues, ...repValues]),
+        },
+      ];
+    });
+  });
+}
+
+function NonPredictiveStatCell({
+  variable,
+  statName,
+}: {
+  readonly variable: DataVariableView;
+  readonly statName: PPCTestStat["stat_name"];
+}) {
+  const stat = variable.statistics.find((item) => item.statistic === statName);
+  if (!stat) return <span className="text-xs text-muted-foreground">—</span>;
+  const left = stat.left.flatMap((v) => (v === null ? [] : [v]));
+  const right = stat.right.flatMap((v) => (v === null ? [] : [v]));
+  const frame = extentOf([...left, ...right]);
+  if (!frame) return <span className="text-xs text-muted-foreground">—</span>;
+  const labelSide = (values: readonly number[]) => {
+    const span = extentOf(values);
+    if (!span) return "—";
+    return span[0] === span[1]
+      ? formatSignificant(span[0])
+      : `${formatSignificant(span[0])}–${formatSignificant(span[1])}`;
+  };
+  return (
+    <div className="min-w-28 pr-2 space-y-0.5">
+      <DistributionChart
+        compact
+        height={22}
+        label={`${statName}: left vs right`}
+        dots={[
+          { key: "left", label: "Left", color: chainColor(0), values: left },
+          { key: "right", label: "Right", color: chainColor(1), values: right },
+        ]}
+        frame={frame}
+      />
+      <p className="m-0 whitespace-nowrap font-mono text-[9.5px] tabular-nums text-muted-foreground">
+        {labelSide(left)} vs {labelSide(right)}
+      </p>
+    </div>
+  );
+}
+
+/** Model-wide summary matrix across all compared variables; clicking any row opens that indicator's deep dive. */
+function DataComparisonSummary({
+  context,
+  report,
+}: {
+  readonly context: ScopeContext;
+  readonly report: DataComparisonView;
+}) {
+  const indicators = report.variables.flatMap((variable) => {
+    const def = variableDefinition(variable);
+    return def ? [def] : [];
+  });
+  const evaluations = report.variables.map((variable) => {
+    const evaluation = comparisonEvaluation(variable);
+    return evaluation && !("kind" in evaluation) ? evaluation : null;
+  });
+  const hasPredictive = evaluations.some((item) => item !== null);
+  const notes = new Map<IndicatorId, readonly string[]>(
+    report.variables.map((variable) => [variable.indicator_id, variableFindingsText(variable)]),
+  );
+  if (hasPredictive) {
+    const testStats = evaluations.flatMap((item) => item?.test_stats ?? []);
+    const fallbackStats = fallbackSummaryStats(report, testStats);
+    return (
+      <Section title="Comparison summary" full>
+        <PPCWarningsTable
+          indicators={indicators}
+          indicatorIds={report.variables.map((variable) => variable.indicator_id)}
+          warnings={evaluations.flatMap((item) => item?.findings ?? [])}
+          testStats={testStats}
+          fallbackStats={fallbackStats}
+          overlays={evaluations.flatMap((item) => item?.overlays ?? [])}
+          notes={notes}
+          onSelect={(id) => context.select({ kind: "indicator", id })}
+          showOverlay={false}
+        />
+      </Section>
+    );
+  }
+  return (
+    <Section title="Comparison summary" full>
+      <table className="w-full border-collapse text-left text-[11px]">
+        <thead>
+          <tr className="border-b border-border/70 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+            <th className="py-1 pr-3 font-semibold">Variable</th>
+            <th className="py-1 pr-3 font-semibold">Point changes</th>
+            {SUMMARY_STAT_NAMES.map((statName) => (
+              <th key={statName} className="py-1 pr-2 font-semibold">
+                T({statName})
+              </th>
+            ))}
+            <th className="py-1 font-semibold">Findings</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border/50">
+          {report.variables.map((variable) => {
+            const def = variableDefinition(variable);
+            const added = variable.changes.filter((c) => c.kind === "added").length;
+            const removed = variable.changes.filter((c) => c.kind === "removed").length;
+            const revised = variable.changes.filter((c) => c.kind === "revised").length;
+            const changeParts = [
+              added > 0 ? `+${added} added` : null,
+              removed > 0 ? `−${removed} removed` : null,
+              revised > 0 ? `~${revised} revised` : null,
+            ].flatMap((part) => (part ? [part] : []));
+            const issues = notes.get(variable.indicator_id) ?? [];
+            return (
+              <tr key={variable.indicator_id}>
+                <td className="py-1.5 pr-3 whitespace-nowrap">
+                  <OwnerLink
+                    onClick={() => context.select({ kind: "indicator", id: variable.indicator_id })}
+                  >
+                    {humanize(def?.name ?? variable.indicator_id)}
+                  </OwnerLink>
+                </td>
+                <td className="py-1.5 pr-3 font-mono text-[10.5px] whitespace-nowrap text-muted-foreground">
+                  {changeParts.length > 0 ? changeParts.join(" · ") : "None"}
+                </td>
+                {SUMMARY_STAT_NAMES.map((statName) => (
+                  <td key={statName} className="py-1.5 align-middle">
+                    <NonPredictiveStatCell variable={variable} statName={statName} />
+                  </td>
+                ))}
+                <td className="py-1.5 text-[10.5px] text-warning-foreground">
+                  {issues.length > 0 ? issues.join("; ") : "—"}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </Section>
+  );
 }
 
 export function DataComparisonEvidence({
@@ -25,9 +328,15 @@ export function DataComparisonEvidence({
   readonly report: DataComparisonView;
   readonly selection: EntitySelection | null;
 }) {
+  if (selection === null) {
+    return report.variables.length === 0 ? (
+      <Hint>No compared variables in this report.</Hint>
+    ) : (
+      <DataComparisonSummary context={context} report={report} />
+    );
+  }
   const variables = report.variables.filter(
     (variable) =>
-      selection === null ||
       (selection.kind === "indicator" && selection.id === variable.indicator_id) ||
       (selection.kind === "construct" &&
         context.entities.indicatorOwnerById.get(variable.indicator_id)?.id === selection.id),
@@ -36,183 +345,4 @@ export function DataComparisonEvidence({
   return variables.map((variable) => (
     <VariableComparison key={variable.indicator_id} variable={variable} />
   ));
-}
-
-function VariableComparison({ variable }: { readonly variable: DataVariableView }) {
-  const definition = [...variable.left, ...variable.right]
-    .flatMap((history) => history?.variable ?? [])
-    .at(0);
-  const evaluation = comparisonEvaluation(variable);
-  const checks = evaluation && !("kind" in evaluation) ? evaluation : null;
-  const chart = dataComparisonChart(variable);
-  const span = extentOf(chart.times);
-  return (
-    <Section title={humanize(definition?.name ?? variable.indicator_id)} wide>
-      <ChartFigure
-        title="Every saved history"
-        height={148}
-        {...(span ? { timeline: { domain: span, origin: chart.timeOrigin } } : {})}
-      >
-        {(view) => <DrawsChart {...chart} height={view.height} timeWindow={view.timeWindow} />}
-      </ChartFigure>
-      {variable.findings
-        .filter((finding) => finding.kind === "not_evaluated" || finding.outcome === "failed")
-        .map((finding) => (finding.kind === "evaluated" ? finding.evidence : finding.detail))
-        .map((reason) => (
-          <Hint key={reason} issue>
-            {reason}
-          </Hint>
-        ))}
-      {evaluation && "kind" in evaluation && <Hint>{evaluation.detail}</Hint>}
-      {checks && (
-        <PPCWarningsTable
-          indicators={definition ? [definition] : []}
-          warnings={checks.findings}
-          testStats={checks.test_stats}
-          overlays={checks.overlays}
-          showOverlay={false}
-        />
-      )}
-      <table
-        className="w-full text-left text-[10px]"
-        aria-label={`${definition?.name ?? variable.indicator_id}: statistic distributions`}
-      >
-        <thead>
-          <tr>
-            <th>Statistic</th>
-            <th>Left histories</th>
-            <th>Right histories</th>
-          </tr>
-        </thead>
-        <tbody>
-          {variable.statistics.map((statistic) => {
-            const left = statistic.left.flatMap((value) => (value === null ? [] : [value]));
-            const right = statistic.right.flatMap((value) => (value === null ? [] : [value]));
-            const frame = extentOf([...left, ...right]);
-            const level = statistic.statistic === "proportion" ? statistic.level : "";
-            const name = `${humanize(statistic.statistic)} ${level}`;
-            return (
-              <tr key={`${statistic.statistic}-${level}`}>
-                <th className="font-normal">{name}</th>
-                {(
-                  [
-                    ["left", left, 0],
-                    ["right", right, 1],
-                  ] as const
-                ).map(([side, values, color]) => (
-                  <td key={side} className="min-w-24 py-1">
-                    <DistributionChart
-                      compact
-                      height={26}
-                      label={`${name}: every ${side} history's value`}
-                      dots={[{ key: side, label: side, color: chainColor(color), values }]}
-                      frame={frame}
-                    />
-                  </td>
-                ))}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {variable.changes.length > 0 && (
-        <table
-          className="w-full text-left text-[10px]"
-          aria-label={`${definition?.name ?? variable.indicator_id}: point changes`}
-        >
-          <thead>
-            <tr>
-              <th>Anchor / change</th>
-              <th>Left</th>
-              <th>Right</th>
-            </tr>
-          </thead>
-          <tbody>
-            {variable.changes.map((change) => (
-              <tr
-                key={
-                  change.kind === "removed" ? change.before.anchor_time : change.after.anchor_time
-                }
-              >
-                <th className="font-normal" style={{ color: cssColor(CHART_COLORS[change.kind]) }}>
-                  <time
-                    dateTime={
-                      change.kind === "removed"
-                        ? change.before.anchor_time
-                        : change.after.anchor_time
-                    }
-                    title={
-                      change.kind === "removed"
-                        ? change.before.anchor_time
-                        : change.after.anchor_time
-                    }
-                  >
-                    {formatModelDate(
-                      0,
-                      change.kind === "removed"
-                        ? change.before.anchor_time
-                        : change.after.anchor_time,
-                    )}
-                  </time>
-                  <br />
-                  {change.kind}
-                </th>
-                {(
-                  [
-                    ["left", change.kind === "added" ? null : change.before],
-                    ["right", change.kind === "removed" ? null : change.after],
-                  ] as const
-                ).map(([side, point]) => (
-                  <td key={side} className="break-all align-top">
-                    {point ? (
-                      <>
-                        {point.value ?? "Missing"}
-                        {point.support_start && point.support_end && (
-                          <>
-                            <br />
-                            {formatModelDate(0, point.support_start)} —{" "}
-                            {formatModelDate(0, point.support_end)}
-                          </>
-                        )}
-                      </>
-                    ) : (
-                      "Absent"
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Section>
-  );
-}
-
-export function PreparedObservations({ context }: { readonly context: ScopeContext }) {
-  const { metadata, profile } = context.modelSnapshot;
-  if (!metadata) return <Hint>No observation panel recorded.</Hint>;
-  return (
-    <>
-      {metadata.variables.map((variable) => (
-        <Section key={variable.id} title={humanize(variable.name)} wide>
-          <ObservationPlots modelSnapshot={context.modelSnapshot} id={variable.id} />
-        </Section>
-      ))}
-      {profile && profile.findings.length > 0 && (
-        <Section title="Dataset findings">
-          {profile.findings.map((finding) => (
-            <div key={finding.code} className="flex gap-2">
-              <StatusIcon
-                status={finding.kind === "evaluated" ? finding.outcome : "not_evaluated"}
-              />
-              <Hint issue={finding.kind === "evaluated" && finding.outcome === "failed"}>
-                {finding.kind === "evaluated" ? finding.evidence : finding.detail}
-              </Hint>
-            </div>
-          ))}
-        </Section>
-      )}
-    </>
-  );
 }

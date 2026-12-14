@@ -1,9 +1,8 @@
 "use client";
 
-import type { ConstructId, TimelineRevision } from "@grassmoth/api-types";
+import type { ActionId, ConstructId, TimelineRevision } from "@grassmoth/api-types";
 import { Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { CHART_COLORS, cssColor } from "@/components/charts/chart-tokens";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { type EntityPresentation, resolveEntity } from "@/lib/model-asset/entities";
@@ -15,15 +14,17 @@ import { DefinitionContext } from "./definition-context";
 import { UnplottedEquations } from "./node-equations";
 import { Hint, Section } from "./scope-primitives";
 import { ConstructScope } from "./scopes/construct-scope";
-import { DataComparisonEvidence, PreparedObservations } from "./scopes/data-details";
+import { DataComparisonEvidence } from "./scopes/data-details";
 import { EdgeScope } from "./scopes/edge-scope";
 import { ModelComparisonDetails } from "./scopes/edit-details";
+import { EntityDiffBadge, EntityDiffNotice } from "./scopes/entity-diff-comparison";
 import { FitDetails } from "./scopes/fit-details";
 import { IndicatorScope } from "./scopes/indicator-scope";
-import { ModelChecks, PrunedEntities, QuestionDetails } from "./scopes/question-details";
+import { PreparedObservations } from "./scopes/prepared-panel";
+import { ModelChecks, QuestionDetails } from "./scopes/question-details";
 import { Reasoning } from "./scopes/reasoning";
 import { inlineSpecSummary, SpecSections } from "./scopes/spec-sections";
-import { SimulationEvidence } from "./simulation-evidence";
+import { EntitySimulationChecks, SimulationEvidence } from "./simulation-evidence";
 import { PaneToggle } from "./workbench-panes";
 
 function ModelScope({
@@ -59,7 +60,6 @@ function ModelScope({
         <QuestionDetails context={context} model={context.modelSnapshot.dynamical_model_spec} />
       )}
       <ModelChecks context={context} />
-      <PrunedEntities context={context} />
       {!identification && context.entities.constructs.length === 0 && (
         <Hint>No identification report or authored equations available.</Hint>
       )}
@@ -71,21 +71,35 @@ function hasSelectedGlyph(selection: EntitySelection | null): boolean {
   return selection !== null && selection.kind !== "indicator" && selection.glyph !== undefined;
 }
 
-/** Reasoning for a selected edge mechanism when the edge carries text. */
+const SPEC_STAGES: ReadonlySet<ActionId> = new Set(["edit_model", "fit", "model_diff"]);
+
+function isSpecStage(step: ActionId | null): boolean {
+  return step === null || SPEC_STAGES.has(step);
+}
+
+/** Reasoning and stage findings for a selected mechanism glyph. */
 function FunctionDetails({
   selection,
   context,
+  step,
 }: {
   readonly selection: EntitySelection;
   readonly context: ScopeContext;
+  readonly step: ActionId | null;
 }) {
   if (selection.kind !== "edge") return null;
   const edge = context.entities.edgeById.get(selection.id);
-  if (!edge || edge.reasoning.text.trim().length === 0) return null;
+  const showReasoning =
+    isSpecStage(step) && edge !== undefined && edge.reasoning.text.trim().length > 0;
   return (
-    <Section title="Relationship">
-      <Reasoning value={edge.reasoning} />
-    </Section>
+    <>
+      {step === "simulate" && <EntitySimulationChecks context={context} targetId={selection.id} />}
+      {showReasoning && (
+        <Section title="Relationship">
+          <Reasoning value={edge.reasoning} />
+        </Section>
+      )}
+    </>
   );
 }
 
@@ -118,7 +132,15 @@ function DetailsContent({
   }
   if (!selection) return <ModelScope context={context} tick={tick} />;
   if (!entity) return <Hint>This {selection.kind} is absent from this revision.</Hint>;
-  if (hasGlyph) return <FunctionDetails selection={selection} context={context} />;
+  if (hasGlyph) {
+    return (
+      <FunctionDetails
+        selection={selection}
+        context={context}
+        step={tick?.record.attempt.action ?? null}
+      />
+    );
+  }
   if (selection.kind === "construct") return <ConstructScope context={context} id={selection.id} />;
   if (selection.kind === "edge") return <EdgeScope context={context} id={selection.id} />;
   return <IndicatorScope context={context} id={selection.id} />;
@@ -139,13 +161,17 @@ function detailsTitle(
 function ConstructHeaderBadges({
   context,
   constructId,
+  showIdentification,
 }: {
   readonly context: ScopeContext;
   readonly constructId: ConstructId;
+  readonly showIdentification: boolean;
 }) {
   const construct = context.entities.constructById.get(constructId);
   if (!construct) return null;
-  const finding = context.modelSnapshot.identification?.treatments[constructId];
+  const finding = showIdentification
+    ? context.modelSnapshot.identification?.treatments[constructId]
+    : undefined;
   return (
     <>
       <span className="text-[11px] text-muted-foreground">
@@ -183,17 +209,20 @@ function DetailsHeader({
   entity,
   context,
   plots,
+  step,
 }: {
   readonly selection: EntitySelection | null;
   readonly entity: EntityPresentation | null | undefined;
   readonly context: ScopeContext;
   readonly plots: SpecPlots | null;
+  readonly step: ActionId | null;
 }) {
   const hasGlyph = hasSelectedGlyph(selection);
+  const specStage = isSpecStage(step);
   const ownerLink = entity && selection?.kind === "construct" && hasGlyph ? entity : undefined;
   const showContext =
     entity != null && (entity.relationships.length > 0 || ownerLink !== undefined);
-  const specSummary = inlineSpecSummary(plots, selection);
+  const specSummary = specStage || hasGlyph ? inlineSpecSummary(plots, selection) : null;
   const selectedConstructId =
     selection?.kind === "construct" && !hasGlyph ? selection.id : undefined;
   return (
@@ -219,7 +248,11 @@ function DetailsHeader({
             <span aria-hidden="true" className="text-muted-foreground/55">
               ·
             </span>
-            <ConstructHeaderBadges context={context} constructId={selectedConstructId} />
+            <ConstructHeaderBadges
+              context={context}
+              constructId={selectedConstructId}
+              showIdentification={specStage}
+            />
           </>
         )}
         {specSummary && (
@@ -229,6 +262,9 @@ function DetailsHeader({
             </span>
             <span className="font-mono text-[10.5px] text-muted-foreground">{specSummary}</span>
           </>
+        )}
+        {step === "model_diff" && selection !== null && entity != null && (
+          <EntityDiffBadge context={context} selection={selection} />
         )}
       </div>
       {selection && (
@@ -254,42 +290,7 @@ function DetailsHeader({
  * column flexbox keeps the width of one. The equations take the width that leaves.
  */
 const SCOPE =
-  "workbench-scroll flex min-h-0 flex-1 flex-row flex-wrap content-start items-start gap-x-5 gap-y-3 overflow-x-auto pb-1.5 [writing-mode:vertical-lr] [&>*]:[writing-mode:horizontal-tb] [&>section]:max-h-full [&>section]:w-[234px] [&>section[data-wide]]:w-[306px] [&>section>div:last-child]:overflow-auto";
-
-function ScopeLegendBar({
-  hasDataDiff,
-  hasSelection,
-}: {
-  readonly hasDataDiff: boolean;
-  readonly hasSelection: boolean;
-}) {
-  if (hasSelection || !hasDataDiff) return null;
-  return (
-    <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/50 pb-1.5 text-[10.5px] text-muted-foreground">
-      <span className="inline-flex items-center gap-1.5">
-        <span
-          aria-hidden="true"
-          className="size-2 rounded-full"
-          style={{ background: cssColor(CHART_COLORS.observed) }}
-        />
-        Observed
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span
-          aria-hidden="true"
-          className="h-0.5 w-3 rounded-full"
-          style={{ background: cssColor(CHART_COLORS.replicate) }}
-        />
-        Replicates
-      </span>
-      <span className="inline-flex items-center gap-2">
-        <span style={{ color: cssColor(CHART_COLORS.added) }}>added</span>
-        <span style={{ color: cssColor(CHART_COLORS.removed) }}>removed</span>
-        <span style={{ color: cssColor(CHART_COLORS.revised) }}>revised</span>
-      </span>
-    </div>
-  );
-}
+  "workbench-scroll flex min-h-0 flex-1 flex-row flex-wrap content-start items-start gap-x-5 gap-y-3 overflow-x-auto pb-1.5 [writing-mode:vertical-lr] [&>*]:[writing-mode:horizontal-tb] [&>section]:max-h-full [&>section]:w-[234px] [&>section[data-wide]]:w-[306px] [&>section[data-full]]:w-full [&>section[data-full]]:min-w-[540px] [&>section>div:last-child]:overflow-auto";
 
 function useHorizontalOverflow() {
   const [element, setElement] = useState<HTMLDivElement | null>(null);
@@ -353,14 +354,14 @@ export function DetailsPane({
   const plots = viewedSpecPlots(context.modelSnapshot);
   const model = context.modelSnapshot.dynamical_model_spec;
   const hasGlyph = hasSelectedGlyph(selection);
+  const specStage = isSpecStage(step);
   const showSpec =
     !loading &&
     plots !== null &&
     selection !== null &&
     entity !== null &&
-    (!context.dataDiff || hasGlyph);
-  const actionFirst =
-    (step === "prepare_data" || step === "simulate") && selection !== null && !hasGlyph;
+    ((specStage && !context.dataDiff) || hasGlyph);
+  const showDiffNotice = !loading && step === "model_diff" && selection !== null && entity !== null;
   const specSections = showSpec ? (
     <SpecSections context={context} selection={selection} plots={plots} />
   ) : null;
@@ -371,20 +372,31 @@ export function DetailsPane({
       aria-label="Model details"
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/90 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
     >
-      <DetailsHeader selection={selection} entity={entity} context={context} plots={plots} />
+      <DetailsHeader
+        selection={selection}
+        entity={entity}
+        context={context}
+        plots={plots}
+        step={step}
+      />
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-2 bg-card p-2.5">
-        <ScopeLegendBar hasDataDiff={context.dataDiff !== null} hasSelection={selection !== null} />
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <div ref={setScopeRef} key={scopeKey} className={SCOPE}>
-            {!loading && model && selection && entity && (
-              <UnplottedEquations
-                model={model}
-                entities={context.entities}
-                selection={selection}
-                plots={showSpec ? plots : null}
-              />
-            )}
-            {!actionFirst && specSections}
+            {showDiffNotice && <EntityDiffNotice context={context} selection={selection} />}
+            {!loading &&
+              model &&
+              selection &&
+              entity &&
+              (specStage || hasGlyph) &&
+              !context.dataDiff && (
+                <UnplottedEquations
+                  model={model}
+                  entities={context.entities}
+                  selection={selection}
+                  plots={showSpec ? plots : null}
+                />
+              )}
+            {specSections}
             <DetailsContent
               selection={selection}
               entity={entity}
@@ -392,7 +404,6 @@ export function DetailsPane({
               loading={loading}
               tick={tick}
             />
-            {actionFirst && specSections}
           </div>
           {edges.left && (
             <div className="pointer-events-none absolute inset-y-0 left-0 flex w-9 items-center justify-start bg-gradient-to-r from-card via-card/80 to-transparent pl-0.5">

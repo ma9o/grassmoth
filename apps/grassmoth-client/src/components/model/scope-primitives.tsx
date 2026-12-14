@@ -39,16 +39,19 @@ export function StatusIcon({
 export function Section({
   title,
   wide = false,
+  full = false,
   children,
 }: {
   readonly title: string;
   readonly wide?: boolean;
+  readonly full?: boolean;
   readonly children: ReactNode;
 }) {
   return (
     <section
       aria-label={title}
       data-wide={wide || undefined}
+      data-full={full || undefined}
       className="flex min-w-0 flex-none flex-col gap-1.5"
     >
       <div className="flex flex-none items-center justify-between gap-2 border-b border-border/50 pb-1">

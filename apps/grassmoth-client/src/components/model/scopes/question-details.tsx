@@ -88,18 +88,73 @@ function CheckRow({ item }: { readonly item: CheckItem }) {
   );
 }
 
-/** Combined question, specification, and identification checks; issues stay expanded and passing checks fold. */
+function PrunedSummary({ context }: { readonly context: ScopeContext }) {
+  const pruning = context.result?.action === "edit_model" ? context.result.body.pruning : null;
+  if (!pruning) return null;
+  const entries: readonly (readonly [string, string])[] = [
+    ["Constructs", pruning.constructs.join(", ")],
+    ["Edges", pruning.edges.join(", ")],
+    ["Parameters", pruning.parameters.join(", ")],
+    ["Distributions", pruning.distributions.join(", ")],
+  ];
+  const rows = entries.filter(([, value]) => value.length > 0);
+  if (rows.length === 0) return null;
+  const count =
+    pruning.constructs.length +
+    pruning.edges.length +
+    pruning.parameters.length +
+    pruning.distributions.length;
+  return (
+    <details>
+      <summary className="flex cursor-pointer items-center gap-1.5 text-[11px] text-warning-foreground hover:text-foreground">
+        <StatusIcon status="warning" label="Pruned" />
+        <span>
+          Pruned {count} {count === 1 ? "entity" : "entities"} outside the outcome component
+        </span>
+      </summary>
+      <div className="mt-1.5 space-y-1 pl-1">
+        <Hint>Removed because they do not serve the question.</Hint>
+        <KeyValue
+          rows={rows.map(([label, value]) => [
+            label,
+            <span key={label} className="font-mono">
+              {value}
+            </span>,
+          ])}
+        />
+      </div>
+    </details>
+  );
+}
+
+/** Combined question, specification, identification, and pruning checks; deduplicated by target. */
 export function ModelChecks({ context }: { readonly context: ScopeContext }) {
-  const questionItems: readonly CheckItem[] = (
-    context.modelSnapshot.question_checks?.findings ?? []
-  ).map((finding) => {
+  const treatments = context.modelSnapshot.identification?.treatments ?? {};
+  const questionFindings = context.modelSnapshot.question_checks?.findings ?? [];
+  const identificationNotes = new Map<ConstructId, string>();
+  const questionItems: readonly CheckItem[] = questionFindings.flatMap((finding): CheckItem[] => {
     const subject = finding.subject;
-    return {
-      key: `question:${finding.code}:${JSON.stringify(subject)}`,
-      label: "outcome" in subject ? "Outcome" : `Core query · ${humanize(finding.code)}`,
-      status: finding.kind === "evaluated" ? finding.outcome : "not_evaluated",
-      detail: finding.kind === "evaluated" ? finding.evidence : finding.detail,
-    };
+    const targetId = "target" in subject ? subject.target.id : null;
+    const detail = finding.kind === "evaluated" ? finding.evidence : finding.detail;
+    // Identification findings whose target is already owned by identification.treatments fold into that row.
+    if (
+      finding.code === "identification" &&
+      targetId !== null &&
+      treatments[targetId] !== undefined
+    ) {
+      if (finding.kind !== "evaluated" || finding.outcome !== "passed") {
+        identificationNotes.set(targetId, detail);
+      }
+      return [];
+    }
+    return [
+      {
+        key: `question:${finding.code}:${JSON.stringify(subject)}`,
+        label: "outcome" in subject ? "Outcome" : `Core query · ${humanize(finding.code)}`,
+        status: finding.kind === "evaluated" ? finding.outcome : "not_evaluated",
+        detail,
+      },
+    ];
   });
   const specItems: readonly CheckItem[] = (context.modelSnapshot.specification ?? []).map(
     (finding) => ({
@@ -109,7 +164,6 @@ export function ModelChecks({ context }: { readonly context: ScopeContext }) {
       detail: finding.kind === "evaluated" ? finding.evidence : finding.detail,
     }),
   );
-  const treatments = context.modelSnapshot.identification?.treatments ?? {};
   const constructName = (id: ConstructId) =>
     humanize(context.entities.constructById.get(id)?.name ?? id);
   const treatmentRows = context.entities.constructs.flatMap((construct) => {
@@ -118,29 +172,41 @@ export function ModelChecks({ context }: { readonly context: ScopeContext }) {
   });
   const identified = treatmentRows.filter((row) => row.finding.status === "identified");
   const unidentified = treatmentRows.filter((row) => row.finding.status === "not_identified");
+  const pruning = context.result?.action === "edit_model" ? context.result.body.pruning : null;
+  const hasPruned =
+    pruning !== null &&
+    (pruning.constructs.length > 0 ||
+      pruning.edges.length > 0 ||
+      pruning.parameters.length > 0 ||
+      pruning.distributions.length > 0);
   const all = [...questionItems, ...specItems];
-  if (all.length === 0 && treatmentRows.length === 0) return null;
+  if (all.length === 0 && treatmentRows.length === 0 && !hasPruned) return null;
   const attention = all.filter((item) => item.status !== "passed");
   const passed = all.filter((item) => item.status === "passed");
-  const hasAttention = attention.length > 0 || unidentified.length > 0;
+  const hasAttention = attention.length > 0 || unidentified.length > 0 || hasPruned;
   return (
     <Section title="Checks" wide={hasAttention}>
       {attention.map((item) => (
         <CheckRow key={item.key} item={item} />
       ))}
-      {unidentified.map(({ construct, finding }) => (
-        <p key={`id:${construct.id}`} className="m-0 flex items-start gap-1.5">
-          <StatusIcon status="failed" label="Not identified" />
-          <span>
-            <OwnerLink onClick={() => context.select({ kind: "construct", id: construct.id })}>
-              {humanize(construct.name)}
-            </OwnerLink>
-            {finding.status === "not_identified" && finding.confounders.length > 0
-              ? `: confounded by ${finding.confounders.map((cid) => constructName(cid)).join(", ")}`
-              : ": not identified"}
-          </span>
-        </p>
-      ))}
+      {unidentified.map(({ construct, finding }) => {
+        const note = identificationNotes.get(construct.id);
+        return (
+          <p key={`id:${construct.id}`} className="m-0 flex items-start gap-1.5">
+            <StatusIcon status="failed" label="Not identified" />
+            <span>
+              <OwnerLink onClick={() => context.select({ kind: "construct", id: construct.id })}>
+                {humanize(construct.name)}
+              </OwnerLink>
+              {finding.status === "not_identified" && finding.confounders.length > 0
+                ? `: confounded by ${finding.confounders.map((cid) => constructName(cid)).join(", ")}`
+                : ": not identified"}
+              {note ? ` · ${note}` : null}
+            </span>
+          </p>
+        );
+      })}
+      <PrunedSummary context={context} />
       {passed.length > 0 && (
         <details>
           <summary className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground">
@@ -180,33 +246,6 @@ export function ModelChecks({ context }: { readonly context: ScopeContext }) {
           </div>
         </details>
       )}
-    </Section>
-  );
-}
-
-/** Entities removed during edit_model because they do not serve the question. */
-export function PrunedEntities({ context }: { readonly context: ScopeContext }) {
-  const pruning = context.result?.action === "edit_model" ? context.result.body.pruning : null;
-  if (!pruning) return null;
-  const entries: readonly (readonly [string, string])[] = [
-    ["Constructs", pruning.constructs.join(", ")],
-    ["Edges", pruning.edges.join(", ")],
-    ["Parameters", pruning.parameters.join(", ")],
-    ["Distributions", pruning.distributions.join(", ")],
-  ];
-  const rows = entries.filter(([, value]) => value.length > 0);
-  if (rows.length === 0) return null;
-  return (
-    <Section title="Pruned">
-      <Hint>Entities removed because they do not serve the question.</Hint>
-      <KeyValue
-        rows={rows.map(([label, value]) => [
-          label,
-          <span key={label} className="font-mono">
-            {value}
-          </span>,
-        ])}
-      />
     </Section>
   );
 }

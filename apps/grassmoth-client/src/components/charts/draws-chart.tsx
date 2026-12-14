@@ -5,7 +5,16 @@ import { formatModelDate, formatSignificant } from "@/lib/utils/format";
 import { CanvasChartFrame } from "./chart-frame";
 import { CHART_COLORS, type ChartColor, cssColor } from "./chart-tokens";
 import { paintDraws } from "./draws-canvas";
-import { ChartAxes, ObservedMarks } from "./draws-overlay";
+import {
+  ChartAxes,
+  CompactAnnotations,
+  type CompactBounds,
+  compactBoundsFor,
+  drawsMargin,
+  type HoverState,
+  hoverReadout,
+  ObservedMarks,
+} from "./draws-overlay";
 import {
   type Domain,
   extentOf,
@@ -76,8 +85,6 @@ export interface DrawsChartProps {
   readonly xLabel?: string;
 }
 
-const MARGIN = { left: 46, right: 12, top: 16, bottom: 22 } as const;
-const COMPACT_MARGIN = { left: 1, right: 1, top: 2, bottom: 2 } as const;
 const NO_MARKERS: readonly TimeMarker[] = [];
 const NO_THRESHOLDS: readonly Threshold[] = [];
 
@@ -114,12 +121,6 @@ function nearestIndex(times: readonly number[], time: number): number {
     : low;
 }
 
-interface Hover {
-  readonly index: number;
-  readonly layer: DrawLayer | null;
-  readonly row: DrawRow | null;
-}
-
 /** The plot box, axis domains and pixel scales shared by the canvas and the SVG layer. */
 export interface DrawsGeometry {
   readonly box: PlotBox;
@@ -152,12 +153,20 @@ export function DrawsChart({
   const [container, size] = useChartSize<HTMLDivElement>();
   const visible = useChartVisibility(container);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [hover, setHover] = useState<Hover | null>(null);
+  const [hover, setHover] = useState<HoverState | null>(null);
   const categorical = levels !== null && levels.length > 0;
+
+  const compactBounds = useMemo((): CompactBounds | null => {
+    if (!compact || !size || !visible) return null;
+    const limits = categorical
+      ? null
+      : (frame ?? extentOf(plottedValues(layers, observed, thresholds)));
+    return compactBoundsFor(size, limits, categorical ? levels : null);
+  }, [compact, size, visible, categorical, frame, layers, observed, thresholds, levels]);
 
   const geometry = useMemo((): DrawsGeometry | null => {
     if (!size || !visible) return null;
-    const box = marginBox(size.width, size.height, compact ? COMPACT_MARGIN : MARGIN);
+    const box = marginBox(size.width, size.height, drawsMargin(compact, compactBounds));
     const span =
       timeWindow ??
       extentOf([...times, ...(observed?.supportStart ?? []), ...(observed?.supportEnd ?? [])]) ??
@@ -177,6 +186,7 @@ export function DrawsChart({
     size,
     visible,
     compact,
+    compactBounds,
     timeWindow,
     times,
     observed,
@@ -227,8 +237,9 @@ export function DrawsChart({
   };
 
   const hoveredTime = hover ? times[hover.index] : undefined;
-  const hoveredValue = hover?.row?.values[hover.index];
-  const observedValue = hover ? observed?.values[hover.index] : undefined;
+  const readout = compact
+    ? null
+    : hoverReadout({ hoveredTime, hover, observed, outside, total, dateLabel, valueLabel });
 
   return (
     <CanvasChartFrame
@@ -240,7 +251,9 @@ export function DrawsChart({
     >
       {geometry && (
         <>
-          {!compact && (
+          {compact ? (
+            <CompactAnnotations geometry={geometry} bounds={compactBounds} outside={outside} />
+          ) : (
             <ChartAxes
               geometry={geometry}
               timeOrigin={timeOrigin}
@@ -349,7 +362,7 @@ export function DrawsChart({
               pointerEvents="none"
             />
           )}
-          {!compact && (hoveredTime !== undefined || outside > 0) && (
+          {readout && (
             <text
               x={geometry.box.left + geometry.box.width}
               y={geometry.box.top - 5}
@@ -357,19 +370,7 @@ export function DrawsChart({
               fontSize={9.5}
               fill={cssColor(CHART_COLORS.axis)}
             >
-              {hoveredTime === undefined
-                ? `${outside} of ${total} draws leave the frame`
-                : [
-                    dateLabel(hoveredTime),
-                    hover?.row && hover.layer && hoveredValue != null
-                      ? `${hover.layer.label} · ${hover.row.label}: ${valueLabel(hoveredValue)}`
-                      : null,
-                    observedValue != null && observed
-                      ? `${observed.label}: ${valueLabel(observedValue)}`
-                      : null,
-                  ]
-                    .filter((part) => part !== null)
-                    .join(" · ")}
+              {readout}
             </text>
           )}
         </>

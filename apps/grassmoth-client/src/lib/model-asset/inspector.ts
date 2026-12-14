@@ -1,4 +1,5 @@
 import type {
+  ActionId,
   CausalEdgeSpec,
   ConstructId,
   ConstructSpec,
@@ -24,11 +25,16 @@ export function constructPresentation(context: ScopeContext, id: ConstructId) {
   };
 }
 
-export function indicatorPresentation(context: ScopeContext, id: IndicatorId) {
+export function indicatorPresentation(
+  context: ScopeContext,
+  id: IndicatorId,
+  step: ActionId | null = context.step ?? null,
+) {
   const indicator = context.entities.indicatorById.get(id);
   if (!indicator) return null;
-  const profile = context.modelSnapshot.profile?.indicators[id];
-  const compatibility = context.modelSnapshot.fit_checks?.data.indicators[id];
+  const profile = step === "fit" ? undefined : context.modelSnapshot.profile?.indicators[id];
+  const compatibility =
+    step === "prepare_data" ? undefined : context.modelSnapshot.fit_checks?.data.indicators[id];
   const audit =
     profile || compatibility
       ? {
@@ -49,15 +55,20 @@ export function indicatorPresentation(context: ScopeContext, id: IndicatorId) {
   };
 }
 
-/** Aggregate recorded failures at their visible owner; never judge diagnostic numbers here. */
+const IDENTIFICATION_STAGES: ReadonlySet<ActionId> = new Set(["edit_model", "model_diff"]);
+
+/** Own recorded failures for the viewed stage; never judge diagnostic numbers here. */
 export function entityFailures(
   modelSnapshot: ModelSnapshot,
   entity: ConstructSpec | CausalEdgeSpec | IndicatorSpec,
+  step: ActionId | null = null,
 ): string[] {
   const identity = "observation" in entity ? entity.observation.id : entity.id;
+  const showIdentification = step === null || IDENTIFICATION_STAGES.has(step);
   return [
-    ...(recordedEntityFailures(modelSnapshot)[identity] ?? []),
-    ...("dynamics" in entity &&
+    ...(recordedEntityFailures(modelSnapshot, step)[identity] ?? []),
+    ...(showIdentification &&
+    "dynamics" in entity &&
     modelSnapshot.identification?.treatments[entity.id]?.status === "not_identified"
       ? [`Identification against ★: ${entity.name}`]
       : []),

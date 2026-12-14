@@ -1,6 +1,5 @@
 import { DrawsChart } from "@/components/charts/draws-chart";
-import { linearScale, padDomain } from "@/components/charts/plot-geometry";
-import { ProfileMarks, profileDomain, profileSummary } from "@/components/charts/profile-strip";
+import { profileSummary } from "@/components/charts/profile-strip";
 import { dataComparisonChart } from "@/components/charts/series-adapters";
 import type { GraphDensity } from "@/lib/dag/build-layered-causal-graph";
 import type { ConstructStatus } from "@/lib/dag/construct-statuses";
@@ -12,6 +11,7 @@ import {
   type Box,
   ChartFrame,
   type PreparedRow,
+  preparedTimeWindow,
   SimulatedDraws,
   TrajectoryDraws,
 } from "./layered-card-strip";
@@ -75,17 +75,34 @@ function ChipComparisonChart({
 }
 
 function ChipPreparedChart({
+  view,
   prepared,
   box,
 }: {
+  readonly view: StateView;
   readonly prepared: readonly PreparedRow[];
   readonly box: Box;
 }) {
   const first = prepared[0];
   if (!first) return null;
-  const domain = profileDomain(first.profile, []);
+  const id = first.indicator.observation.id;
+  const history = view.preparedHistories?.get(id);
+  const select = () => view.selectIndicator(id);
   return (
-    <g role="img" aria-label={humanize(first.indicator.observation.name)}>
+    <g
+      role="button"
+      tabIndex={0}
+      aria-label={`${humanize(first.indicator.observation.name)} prepared observations`}
+      style={{ cursor: "pointer" }}
+      onClick={(event) => {
+        event.stopPropagation();
+        select();
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        activateOnKeyboard(event, select);
+      }}
+    >
       <title>
         {prepared
           .map(
@@ -95,14 +112,26 @@ function ChipPreparedChart({
           .join("\n")}
       </title>
       <rect x={box.x} y={box.top} width={box.width} height={box.height} fill="transparent" />
-      {domain && (
-        <ProfileMarks
-          profile={first.profile}
-          values={[]}
-          x={linearScale(padDomain(domain, 0.02), [box.x, box.x + box.width])}
-          top={box.top}
-          height={box.height}
-        />
+      {history && (
+        <ChartFrame box={box}>
+          <DrawsChart
+            compact
+            height={box.height}
+            resolution={view.zoom}
+            times={history.times}
+            timeOrigin={history.time_origin}
+            layers={[]}
+            observed={{
+              label: history.label,
+              values: history.values,
+              supportStart: history.support_start,
+              supportEnd: history.support_end,
+            }}
+            levels={history.levels}
+            timeWindow={preparedTimeWindow(history, view.modelWindow)}
+            label={`${humanize(history.label)}: prepared observations`}
+          />
+        </ChartFrame>
       )}
     </g>
   );
@@ -137,10 +166,11 @@ function ChipChart({
         series={series}
         markers={state.markers}
         zoom={zoom}
+        arms={view.simulationArms}
       />
     );
   }
-  if (prepared.length > 0) return <ChipPreparedChart prepared={prepared} box={box} />;
+  if (prepared.length > 0) return <ChipPreparedChart view={view} prepared={prepared} box={box} />;
   const trajectory = view.spec?.plots.trajectories.get(construct.id);
   if (trajectory?.kind === "paths") {
     return (

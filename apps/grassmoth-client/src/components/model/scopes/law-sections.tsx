@@ -23,11 +23,13 @@ import {
 import type { DrawColumnView } from "@/lib/model-asset/result-values";
 import type { ScopeContext } from "@/lib/model-asset/scope";
 import { humanize } from "@/lib/model-asset/selection";
+import { DEFAULT_SIMULATION_VIEW } from "@/lib/model-asset/simulation-view";
 import { distributionText } from "@/lib/utils/distribution-format";
 import { ParameterLawText } from "../equation-text";
 import { Hint, KeyValue, Section, StatusIcon } from "../scope-primitives";
+import { selectionOf } from "../simulation-controls";
 import { Reasoning } from "./reasoning";
-import { EmpiricalPlot, SimulationHistory } from "./recorded-history";
+import { SimulationHistory } from "./recorded-history";
 
 /** Only scale changes and missing priors need words; the legend names the curves. */
 function lawHint(curve: LawCurve): string | null {
@@ -75,7 +77,14 @@ function findingStatus(item: ConvergenceFinding): CheckStatus | "warning" {
 }
 
 function findingText(item: ConvergenceFinding): string {
-  if (item.kind !== "evaluated") return item.detail;
+  if (item.kind !== "evaluated") {
+    if (typeof item.subject !== "string") {
+      for (const prefix of [`${item.subject.label}:`, `${humanize(item.subject.label)}:`]) {
+        if (item.detail.startsWith(prefix)) return item.detail.slice(prefix.length).trim();
+      }
+    }
+    return item.detail;
+  }
   if (item.code === "fit_mixing") return item.evidence.note;
   return humanize(item.evidence.criterion);
 }
@@ -192,7 +201,7 @@ export function ParameterLawSections({
     });
 }
 
-/** The saved simulation's history of one state or indicator, when it was simulated. */
+/** The saved simulation's history of one state or indicator, obeying the shared draw/arm controls. */
 export function SimulatedHistory({
   context,
   id,
@@ -202,6 +211,7 @@ export function SimulatedHistory({
   | { readonly kind: "indicators"; readonly id: IndicatorId }
 )) {
   const simulation = context.modelSnapshot.simulation;
+  const view = context.simulationView ?? DEFAULT_SIMULATION_VIEW;
   const included =
     simulation &&
     (kind === "states"
@@ -214,7 +224,9 @@ export function SimulatedHistory({
         modelSnapshot={context.modelSnapshot}
         id={id}
         kind={kind}
-        title="Every saved draw"
+        selection={selectionOf(view)}
+        arms={view.arms}
+        title={view.mode === "all" ? "Every saved draw" : `Selected draws`}
       />
     </Section>
   );
@@ -247,15 +259,17 @@ function JointPosteriorContent({
     <>
       {(
         [
-          ["X coordinate", x, setX],
-          ["Y coordinate", y, setY],
+          ["joint-posterior-x", "X coordinate", x, setX],
+          ["joint-posterior-y", "Y coordinate", y, setY],
         ] as const
       ).map(
-        ([label, column, set]) =>
+        ([fieldId, label, column, set]) =>
           column && (
-            <label key={label} className="flex items-center gap-2 text-[10px]">
+            <label key={fieldId} htmlFor={fieldId} className="flex items-center gap-2 text-[10px]">
               {label}
               <select
+                id={fieldId}
+                name={fieldId}
                 className="min-w-0 flex-1 rounded border bg-background p-1"
                 value={column.subject.element_id}
                 onChange={(event) => set(event.target.value)}
@@ -269,14 +283,15 @@ function JointPosteriorContent({
             </label>
           ),
       )}
-      <EmpiricalPlot points={x.empirical} label={x.label} xLabel={humanize(x.label)} />
-      {y && (
+      {y ? (
         <JointDrawsChart
           x={{ label: humanize(x.label), values: x.values }}
           y={{ label: humanize(y.label), values: y.values }}
           flagged={flagged}
           height={240}
         />
+      ) : (
+        <Hint>Only one retained parameter coordinate.</Hint>
       )}
       <Hint>
         {x.values.length.toLocaleString()} aligned draws · {columns.length} coordinates

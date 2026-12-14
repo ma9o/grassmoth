@@ -1,4 +1,12 @@
-import type { ConstructSpec, IndicatorSpec, StateAssignment } from "@grassmoth/api-types";
+import type {
+  ConstructSpec,
+  DynamicalModelSpec,
+  IndicatorId,
+  IndicatorSpec,
+  StateAssignment,
+} from "@grassmoth/api-types";
+import type { ArmChoice } from "@/components/charts/series-adapters";
+import type { PreparedHistoryView } from "@/lib/hooks/use-visuals";
 import type { DataComparisonView } from "@/lib/model-asset/data-comparison";
 import type { SimulationPathsView } from "@/lib/model-asset/result-values";
 import {
@@ -17,6 +25,9 @@ export interface StateView {
   readonly spec: SpecView | null;
   readonly zoom: number;
   readonly simulationPaths: SimulationPathsView | null;
+  readonly simulationArms: ArmChoice;
+  readonly preparedHistories: ReadonlyMap<IndicatorId, PreparedHistoryView> | null;
+  readonly modelWindow: DynamicalModelSpec["time"]["window"] | undefined;
   readonly dataDiff: DataComparisonView | null;
   readonly selectIndicator: (id: IndicatorSpec["observation"]["id"]) => void;
 }
@@ -49,6 +60,7 @@ export function StateColumn({
         series={series}
         markers={state.markers}
         zoom={zoom}
+        arms={view.simulationArms}
       />
     );
   }

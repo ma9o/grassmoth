@@ -181,6 +181,9 @@ function OutputAxis({
   y,
   pixels,
   values,
+  outputNote,
+  bottom,
+  height,
   font,
   labels,
   retained = false,
@@ -189,12 +192,16 @@ function OutputAxis({
   readonly y: Coordinate;
   readonly pixels: Range;
   readonly values: readonly number[];
+  readonly outputNote: string | null;
+  readonly bottom: number;
+  readonly height: number;
   readonly font: number;
   readonly labels: readonly [string, string];
   readonly retained?: boolean;
 }) {
   const [left, right] = pixels;
   const ink = inkColor(retained);
+  const stripCenter = right + 16;
   return (
     <>
       <g aria-label="Output range" fontSize={font} fill={text} textAnchor="end">
@@ -207,17 +214,36 @@ function OutputAxis({
           </text>
         )}
       </g>
-      {values.map((v, i) => (
-        <circle
-          // eslint-disable-next-line react/no-array-index-key -- Draw indices identify the aligned display draws.
-          key={i}
-          cx={right + 5 + 22 * jitter(i)}
-          cy={y(v)}
-          r={1.3}
-          fill={ink}
-          fillOpacity={0.4}
-        />
-      ))}
+      {values.length > 0 && (
+        <g aria-label={outputNote ? `Marginal samples · ${outputNote}` : "Marginal samples"}>
+          <title>
+            {outputNote ? `Marginal samples evaluated at ${outputNote}` : "Marginal samples"}
+          </title>
+          <rect x={right + 3} y={0} width={28} height={height} fill="transparent" />
+          {values.map((v, i) => (
+            <circle
+              // eslint-disable-next-line react/no-array-index-key -- Draw indices identify the aligned display draws.
+              key={i}
+              cx={right + 5 + 22 * jitter(i)}
+              cy={y(v)}
+              r={1.3}
+              fill={ink}
+              fillOpacity={0.4}
+            />
+          ))}
+          {outputNote && (
+            <text
+              x={stripCenter}
+              y={Math.min(height - 1, bottom + font + 4)}
+              textAnchor="middle"
+              fontSize={Math.max(8, font - 1)}
+              fill={text}
+            >
+              t₀
+            </text>
+          )}
+        </g>
+      )}
     </>
   );
 }
@@ -258,6 +284,10 @@ function functionSeries(axis: ResponseAxis | null, points: readonly LawPoint[]) 
 
 function firstDayValues(output: OutputSamples | undefined): readonly number[] {
   return output?.kind === "samples" ? output.values : [];
+}
+
+function firstDayNote(detail: boolean, output: OutputSamples | undefined): string | null {
+  return detail && output?.kind === "samples" ? output.note : null;
 }
 
 /** In details the input law shares the function's x axis and the day-one outputs share its y axis. */
@@ -326,6 +356,9 @@ export function ResponseChart({
         y={y}
         pixels={pixels}
         values={values}
+        outputNote={firstDayNote(detail, output)}
+        bottom={bottom}
+        height={height}
         font={font}
         labels={outputLabels}
         retained={retained}
