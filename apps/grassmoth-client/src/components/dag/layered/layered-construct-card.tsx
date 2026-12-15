@@ -9,6 +9,7 @@ import {
   assignmentLabel,
   graphButton,
   LayerPill,
+  pillWidth,
   statusAccent,
   truncate,
   WarningMark,
@@ -71,7 +72,19 @@ export function ConstructCard({
     ? `${assignments.length} assignment${assignments.length === 1 ? "" : "s"}`
     : label;
   const badgeColor = accent ?? DAG_COLORS.slate;
-  const title = `${isOutcome ? "★ " : ""}${truncate(humanize(construct.name), geometry.title.length)}`;
+  const hasFailures = failures.length > 0;
+  const pillRight = geometry.width - (hasFailures ? 23 : 8);
+  let titleRight = geometry.width - geometry.strip.x;
+  if (badge !== null) {
+    titleRight = pillRight - pillWidth(badge) - 8;
+  } else if (hasFailures) {
+    titleRight = geometry.width - 23;
+  }
+  const maxTitleChars = Math.min(
+    geometry.title.length,
+    Math.max(8, Math.floor((titleRight - geometry.strip.x) / 7.5) - (isOutcome ? 2 : 0)),
+  );
+  const title = `${isOutcome ? "★ " : ""}${truncate(humanize(construct.name), maxTitleChars)}`;
   const { band, y, size } = geometry.title;
 
   return (
@@ -95,7 +108,7 @@ export function ConstructCard({
       </text>
       {badge ? (
         <LayerPill
-          x={geometry.width - 8}
+          x={pillRight}
           y={geometry.pillY}
           label={badge}
           color={badgeColor}

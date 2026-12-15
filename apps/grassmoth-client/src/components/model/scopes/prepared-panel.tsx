@@ -1,6 +1,7 @@
 import {
   type EmpiricalDistribution,
   type IndicatorEmpiricalProfile,
+  type IndicatorId,
   readNumericalArray,
 } from "@grassmoth/api-types";
 import { curveStepAfter, line } from "d3-shape";
@@ -148,23 +149,104 @@ function EmpiricalDistributionCell({
   );
 }
 
-/**
- * Panel-level summary on prepare_data: dataset findings and a scannable per-indicator audit table.
- * The graph shows each indicator's calendar-time series at a glance; clicking any row or graph node
- * opens that indicator's full-resolution observations and extraction recipe.
- */
-export function PreparedObservations({ context }: { readonly context: ScopeContext }) {
-  const { metadata, profile } = context.modelSnapshot;
-  const histories = usePreparedHistories(context.modelSnapshot, metadata !== null).data;
-  if (!metadata) return <Hint>No observation panel recorded.</Hint>;
+type PanelVariable = NonNullable<ScopeContext["modelSnapshot"]["metadata"]>["variables"][number];
+
+function PreparedPanelRow({
+  context,
+  variable,
+  history,
+  showConstruct,
+}: {
+  readonly context: ScopeContext;
+  readonly variable: PanelVariable;
+  readonly history: PreparedHistoryView | undefined;
+  readonly showConstruct: boolean;
+}) {
+  const owner = context.entities.indicatorOwnerById.get(variable.id);
+  const audit = context.modelSnapshot.profile?.indicators[variable.id];
+  const summary = audit?.profile ?? null;
+  const scale = measurementScale(variable.measurement);
+  const issues =
+    audit?.findings.filter(
+      (finding) => finding.kind === "not_evaluated" || finding.outcome === "failed",
+    ) ?? [];
+  const failedCount = issues.filter(
+    (finding) => finding.kind === "evaluated" && finding.outcome === "failed",
+  ).length;
   return (
-    <>
-      <Section title="Prepared panel" full>
+    <tr>
+      <td className="py-1.5 pr-3 whitespace-nowrap">
+        <OwnerLink onClick={() => context.select({ kind: "indicator", id: variable.id })}>
+          {humanize(variable.name)}
+        </OwnerLink>
+      </td>
+      {showConstruct && (
+        <td className="py-1.5 pr-3 whitespace-nowrap text-muted-foreground">
+          {owner ? humanize(owner.name) : "—"}
+        </td>
+      )}
+      <td className="py-1.5 pr-3 text-right font-mono text-[10.5px] tabular-nums">
+        {summary ? summary.n_obs.toLocaleString() : "—"}
+      </td>
+      <td className="py-1.5 pr-3 text-[10.5px] whitespace-nowrap tabular-nums text-muted-foreground">
+        {history ? observedDateSpan(history) : "—"}
+      </td>
+      <td className="py-1.5 pr-4 align-middle">
+        <EmpiricalDistributionCell
+          name={humanize(variable.name)}
+          empirical={history?.empirical}
+          profile={summary}
+          scale={scale}
+        />
+      </td>
+      <td className="py-1.5">
+        {issues.length === 0 ? (
+          <span className="inline-flex items-center gap-1 text-[10.5px] text-success">
+            <Check className="size-3.5 shrink-0" aria-hidden="true" />
+            {audit ? `${audit.findings.length} passed` : "ok"}
+          </span>
+        ) : (
+          <span className="inline-flex items-start gap-1.5 text-[10.5px] text-warning-foreground">
+            <StatusIcon status={failedCount > 0 ? "failed" : "not_evaluated"} />
+            <span>{issues.map((item) => humanize(item.code)).join(", ")}</span>
+          </span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+/** Per-indicator prepared observations table with exact step-function ECDFs and audit findings. */
+export function PreparedPanelTable({
+  context,
+  indicatorIds,
+  showConstruct = true,
+  title = "Prepared panel",
+  emptyText = "No observations prepared.",
+}: {
+  readonly context: ScopeContext;
+  readonly indicatorIds?: readonly IndicatorId[];
+  readonly showConstruct?: boolean;
+  readonly title?: string;
+  readonly emptyText?: string;
+}) {
+  const { metadata } = context.modelSnapshot;
+  const histories = usePreparedHistories(context.modelSnapshot, metadata !== null).data;
+  const allowed = indicatorIds ? new Set(indicatorIds) : null;
+  const allVariables = metadata?.variables ?? [];
+  const variables = allowed
+    ? allVariables.filter((variable) => allowed.has(variable.id))
+    : allVariables;
+  return (
+    <Section title={title} full={variables.length > 0}>
+      {variables.length === 0 ? (
+        <Hint>{emptyText}</Hint>
+      ) : (
         <table className="w-full border-collapse text-left text-[11px]">
           <thead>
             <tr className="border-b border-border/70 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
               <th className="py-1 pr-3 font-semibold">Indicator</th>
-              <th className="py-1 pr-3 font-semibold">Construct</th>
+              {showConstruct && <th className="py-1 pr-3 font-semibold">Construct</th>}
               <th className="py-1 pr-3 text-right font-semibold">n</th>
               <th className="py-1 pr-3 font-semibold">Span</th>
               <th className="py-1 pr-4 font-semibold whitespace-nowrap">Empirical distribution</th>
@@ -172,64 +254,33 @@ export function PreparedObservations({ context }: { readonly context: ScopeConte
             </tr>
           </thead>
           <tbody className="divide-y divide-border/50">
-            {metadata.variables.map((variable) => {
-              const owner = context.entities.indicatorOwnerById.get(variable.id);
-              const audit = profile?.indicators[variable.id];
-              const summary = audit?.profile ?? null;
-              const history = histories?.get(variable.id);
-              const scale = measurementScale(variable.measurement);
-              const issues =
-                audit?.findings.filter(
-                  (finding) => finding.kind === "not_evaluated" || finding.outcome === "failed",
-                ) ?? [];
-              const failedCount = issues.filter(
-                (finding) => finding.kind === "evaluated" && finding.outcome === "failed",
-              ).length;
-              return (
-                <tr key={variable.id}>
-                  <td className="py-1.5 pr-3 whitespace-nowrap">
-                    <OwnerLink
-                      onClick={() => context.select({ kind: "indicator", id: variable.id })}
-                    >
-                      {humanize(variable.name)}
-                    </OwnerLink>
-                  </td>
-                  <td className="py-1.5 pr-3 whitespace-nowrap text-muted-foreground">
-                    {owner ? humanize(owner.name) : "—"}
-                  </td>
-                  <td className="py-1.5 pr-3 text-right font-mono text-[10.5px] tabular-nums">
-                    {summary ? summary.n_obs.toLocaleString() : "—"}
-                  </td>
-                  <td className="py-1.5 pr-3 text-[10.5px] whitespace-nowrap tabular-nums text-muted-foreground">
-                    {history ? observedDateSpan(history) : "—"}
-                  </td>
-                  <td className="py-1.5 pr-4 align-middle">
-                    <EmpiricalDistributionCell
-                      name={humanize(variable.name)}
-                      empirical={history?.empirical}
-                      profile={summary}
-                      scale={scale}
-                    />
-                  </td>
-                  <td className="py-1.5">
-                    {issues.length === 0 ? (
-                      <span className="inline-flex items-center gap-1 text-[10.5px] text-success">
-                        <Check className="size-3.5 shrink-0" aria-hidden="true" />
-                        {audit ? `${audit.findings.length} passed` : "ok"}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-start gap-1.5 text-[10.5px] text-warning-foreground">
-                        <StatusIcon status={failedCount > 0 ? "failed" : "not_evaluated"} />
-                        <span>{issues.map((item) => humanize(item.code)).join(", ")}</span>
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
+            {variables.map((variable) => (
+              <PreparedPanelRow
+                key={variable.id}
+                context={context}
+                variable={variable}
+                history={histories?.get(variable.id)}
+                showConstruct={showConstruct}
+              />
+            ))}
           </tbody>
         </table>
-      </Section>
+      )}
+    </Section>
+  );
+}
+
+/**
+ * Panel-level summary on prepare_data: dataset findings and a scannable per-indicator audit table.
+ * The graph shows each indicator's calendar-time series at a glance; clicking any row or graph node
+ * opens that indicator's full-resolution observations and extraction recipe.
+ */
+export function PreparedObservations({ context }: { readonly context: ScopeContext }) {
+  const { metadata, profile } = context.modelSnapshot;
+  if (!metadata) return <Hint>No observation panel recorded.</Hint>;
+  return (
+    <>
+      <PreparedPanelTable context={context} />
       {profile && profile.findings.length > 0 && (
         <Section title="Dataset findings">
           {profile.findings.map((finding) => (

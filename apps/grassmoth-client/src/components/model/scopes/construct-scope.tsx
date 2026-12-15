@@ -1,25 +1,24 @@
 import type { ConstructId, ConvergenceReport } from "@grassmoth/api-types";
-import { Check } from "lucide-react";
 import { constructPresentation } from "@/lib/model-asset/inspector";
 import type { ScopeContext } from "@/lib/model-asset/scope";
 import { humanize } from "@/lib/model-asset/selection";
-import {
-  Callout,
-  Hint,
-  KeyValue,
-  OwnerLink,
-  Prose,
-  Section,
-  StatusIcon,
-} from "../scope-primitives";
+import { Callout, Hint, KeyValue, Prose, Section, StatusIcon } from "../scope-primitives";
 import { EntitySimulationChecks } from "../simulation-evidence";
 import { SimulatedHistory } from "./law-sections";
+import { PreparedPanelTable } from "./prepared-panel";
 import { Reasoning } from "./reasoning";
 
 type ConvergenceFinding = ConvergenceReport["findings"][number];
 
 function latentFindingText(item: ConvergenceFinding): string {
-  if (item.kind !== "evaluated") return item.detail;
+  if (item.kind !== "evaluated") {
+    if (typeof item.subject !== "string") {
+      for (const prefix of [`${item.subject.label}:`, `${humanize(item.subject.label)}:`]) {
+        if (item.detail.startsWith(prefix)) return item.detail.slice(prefix.length).trim();
+      }
+    }
+    return item.detail;
+  }
   if (item.code === "fit_mixing") return item.evidence.note;
   return humanize(item.evidence.criterion);
 }
@@ -40,48 +39,14 @@ function PreparedConstructIndicators({
 }) {
   const construct = context.entities.constructById.get(id);
   if (!construct) return null;
-  const rows = construct.indicators.flatMap((indicator) => {
-    const audit = context.modelSnapshot.profile?.indicators[indicator.observation.id];
-    return audit ? [{ indicator, audit }] : [];
-  });
   return (
-    <Section title="Prepared indicators" wide>
-      {rows.length === 0 ? (
-        <Hint>No observations prepared for this construct.</Hint>
-      ) : (
-        <div className="space-y-1.5">
-          {rows.map(({ indicator, audit }) => {
-            const issues = audit.findings.filter(
-              (finding) => finding.kind === "not_evaluated" || finding.outcome === "failed",
-            );
-            return (
-              <div
-                key={indicator.observation.id}
-                className="flex items-center justify-between gap-2 text-[11px]"
-              >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  {issues.length > 0 ? (
-                    <StatusIcon status="failed" label={`${issues.length} audit issues`} />
-                  ) : (
-                    <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
-                  )}
-                  <OwnerLink
-                    onClick={() =>
-                      context.select({ kind: "indicator", id: indicator.observation.id })
-                    }
-                  >
-                    {humanize(indicator.observation.name)}
-                  </OwnerLink>
-                </span>
-                <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
-                  {audit.profile ? `n = ${audit.profile.n_obs.toLocaleString()}` : "—"}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </Section>
+    <PreparedPanelTable
+      context={context}
+      indicatorIds={construct.indicators.map((indicator) => indicator.observation.id)}
+      showConstruct={false}
+      title="Prepared indicators"
+      emptyText="No observations prepared for this construct."
+    />
   );
 }
 
@@ -181,8 +146,7 @@ export function ConstructScope({
           {latent && (
             <>
               <Prose>
-                Worst chain diagnostics across {latent.coordinates} unobserved time coordinates of{" "}
-                {latent.label}.
+                Worst chain diagnostics across {latent.coordinates} unobserved time coordinates.
               </Prose>
               <KeyValue
                 rows={[

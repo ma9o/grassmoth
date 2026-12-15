@@ -126,7 +126,7 @@ export function ParameterLawSections({
               caption={
                 <>
                   <span className="font-medium text-foreground">{humanize(parameter.name)}</span>
-                  {spec && (
+                  {curve.kind === "authored" && spec && (
                     <span className="block font-mono text-[10px] text-muted-foreground">
                       ~ <ParameterLawText law={spec} />
                     </span>
@@ -158,7 +158,7 @@ export function ParameterLawSections({
             );
             return (
               <div key={subject.element_id} className="space-y-2 border-t pt-2">
-                <span>{humanize(row.parameter)}</span>
+                {diagnostics.length > 1 && <span>{humanize(row.parameter)}</span>}
                 {findings.map((item) => (
                   <div key={item.code} className="flex items-center gap-2">
                     <StatusIcon status={findingStatus(item)} />

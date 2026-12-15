@@ -81,12 +81,9 @@ function subjectText(subject: FindingSubject): string {
   if (typeof subject === "string") return subject;
   if ("id" in subject) return subject.id;
   if ("construct_id" in subject) {
-    return [
-      subject.construct_id,
-      typeof subject.target === "string" ? subject.target : subject.target.id,
-    ]
-      .filter((part) => part !== null)
-      .join(" · ");
+    const targetId = typeof subject.target === "string" ? subject.target : subject.target.id;
+    if (subject.construct_id === null || subject.construct_id === targetId) return targetId;
+    return `${subject.construct_id} · ${targetId}`;
   }
   if ("parameter" in subject || "state" in subject) return subject.label;
   if ("outcome" in subject) return subject.outcome.id;
@@ -95,6 +92,20 @@ function subjectText(subject: FindingSubject): string {
   }
   if ("kind" in subject) return "Core query";
   return subject.target.id;
+}
+
+/** Drop detail text that merely repeats the subject already printed in the log header. */
+function cleanLogDetail(detail: string, subject: string | null): string | null {
+  const trimmed = detail.trim();
+  if (trimmed.length === 0) return null;
+  if (subject === null) return detail;
+  if (trimmed === subject) return null;
+  const prefix = `${subject}:`;
+  if (detail.startsWith(prefix)) {
+    const rest = detail.slice(prefix.length).trim();
+    return rest.length > 0 ? rest : null;
+  }
+  return detail;
 }
 
 const SEVERITY_TONE: Record<ActionMessage["severity"], "plain" | "warning" | "error"> = {
@@ -121,8 +132,9 @@ function LogEntry({
   readonly tone: "plain" | "warning" | "error";
   readonly id: string;
   readonly subject: string | null;
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
 }) {
+  const hasBody = children !== null && children !== undefined && children !== "";
   return (
     <div
       className={cn(
@@ -153,9 +165,11 @@ function LogEntry({
         <span className="font-semibold text-foreground">{`[${id}]`}</span>
         {subject !== null && <span className="text-muted-foreground">{` ${subject}`}</span>}
       </p>
-      <div className="mt-0.5 leading-relaxed whitespace-pre-wrap text-foreground/90 [overflow-wrap:anywhere]">
-        {children}
-      </div>
+      {hasBody && (
+        <div className="mt-0.5 leading-relaxed whitespace-pre-wrap text-foreground/90 [overflow-wrap:anywhere]">
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -163,15 +177,16 @@ function LogEntry({
 function ExecutionEntry({ message }: { readonly message: ExecutionMessage }) {
   switch (message.kind) {
     case "log": {
+      const subject = subjectText(message.subject);
       return (
         <LogEntry
           timestamp={message.timestamp}
           level={message.severity}
           tone={SEVERITY_TONE[message.severity]}
           id={message.code}
-          subject={subjectText(message.subject)}
+          subject={subject}
         >
-          {message.detail}
+          {cleanLogDetail(message.detail, subject)}
         </LogEntry>
       );
     }

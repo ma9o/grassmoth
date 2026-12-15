@@ -1,5 +1,5 @@
 import type { SimulationReport } from "@grassmoth/api-types";
-import { Check } from "lucide-react";
+import { Check, CircleDashed } from "lucide-react";
 import { type ModelEntities, resolveEntity } from "@/lib/model-asset/entities";
 import type { ScopeContext } from "@/lib/model-asset/scope";
 import { type EntitySelection, formatPlain, humanize } from "@/lib/model-asset/selection";
@@ -131,6 +131,7 @@ function PredictiveFindings({
     passedCount > 0 ? `${passedCount} passed` : null,
     skippedCount > 0 ? `${skippedCount} not evaluated` : null,
   ].flatMap((part) => (part ? [part] : []));
+  const expandRest = !showTarget && failed.length === 0 && rest.length <= 2;
   return (
     <div className="space-y-2">
       {failed.map((finding) => (
@@ -143,13 +144,27 @@ function PredictiveFindings({
           showTarget={showTarget}
         />
       ))}
-      {rest.length > 0 && (
+      {expandRest &&
+        rest.map((finding) => (
+          <FindingItem
+            key={findingKey(finding)}
+            finding={finding}
+            entities={entities}
+            names={names}
+            onSelect={onSelect}
+            showTarget={showTarget}
+          />
+        ))}
+      {!expandRest && rest.length > 0 && (
         <details>
           <summary className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground">
             {passedCount > 0 ? (
               <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
             ) : (
-              <StatusIcon status="not_evaluated" />
+              <CircleDashed
+                className="size-3.5 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
             )}
             <span>{summaryParts.join(" · ")}</span>
           </summary>
@@ -171,19 +186,28 @@ function PredictiveFindings({
   );
 }
 
-/** Simulation checks scoped strictly to one selected construct, indicator, or edge. */
+/** Simulation checks scoped strictly to one selected construct, indicator, edge, or mechanism. */
 export function EntitySimulationChecks({
   context,
   targetId,
+  showEmpty = false,
 }: {
   readonly context: ScopeContext;
-  readonly targetId: string;
+  readonly targetId: string | readonly string[];
+  readonly showEmpty?: boolean;
 }) {
+  const targets = typeof targetId === "string" ? [targetId] : targetId;
   const findings = (context.modelSnapshot.simulation?.findings ?? []).filter((finding) => {
     const target = finding.subject.target;
-    return typeof target !== "string" && target.id === targetId;
+    return typeof target !== "string" && targets.includes(target.id);
   });
-  if (findings.length === 0) return null;
+  if (findings.length === 0) {
+    return showEmpty ? (
+      <Section title="Simulation checks">
+        <Hint>No simulation checks recorded for this entity.</Hint>
+      </Section>
+    ) : null;
+  }
   return (
     <Section title="Simulation checks" wide>
       <PredictiveFindings

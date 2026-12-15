@@ -12,19 +12,18 @@ import { humanize, mechanismName } from "@/lib/model-asset/selection";
 import { glyphKey, type SpecPlots, viewedSpecPlots } from "@/lib/model-asset/spec-plots";
 import { DefinitionContext } from "./definition-context";
 import { UnplottedEquations } from "./node-equations";
-import { Hint, Section } from "./scope-primitives";
+import { Hint } from "./scope-primitives";
 import { ConstructScope } from "./scopes/construct-scope";
 import { DataComparisonEvidence } from "./scopes/data-details";
-import { EdgeScope } from "./scopes/edge-scope";
+import { EdgeScope, type GlyphSelection, MechanismScope } from "./scopes/edge-scope";
 import { ModelComparisonDetails } from "./scopes/edit-details";
 import { EntityDiffBadge, EntityDiffNotice } from "./scopes/entity-diff-comparison";
 import { FitDetails } from "./scopes/fit-details";
 import { IndicatorScope } from "./scopes/indicator-scope";
 import { PreparedObservations } from "./scopes/prepared-panel";
 import { ModelChecks, QuestionDetails } from "./scopes/question-details";
-import { Reasoning } from "./scopes/reasoning";
 import { inlineSpecSummary, SpecSections } from "./scopes/spec-sections";
-import { EntitySimulationChecks, SimulationEvidence } from "./simulation-evidence";
+import { SimulationEvidence } from "./simulation-evidence";
 import { PaneToggle } from "./workbench-panes";
 
 function ModelScope({
@@ -67,7 +66,7 @@ function ModelScope({
   );
 }
 
-function hasSelectedGlyph(selection: EntitySelection | null): boolean {
+function hasSelectedGlyph(selection: EntitySelection | null): selection is GlyphSelection {
   return selection !== null && selection.kind !== "indicator" && selection.glyph !== undefined;
 }
 
@@ -75,32 +74,6 @@ const SPEC_STAGES: ReadonlySet<ActionId> = new Set(["edit_model", "fit", "model_
 
 function isSpecStage(step: ActionId | null): boolean {
   return step === null || SPEC_STAGES.has(step);
-}
-
-/** Reasoning and stage findings for a selected mechanism glyph. */
-function FunctionDetails({
-  selection,
-  context,
-  step,
-}: {
-  readonly selection: EntitySelection;
-  readonly context: ScopeContext;
-  readonly step: ActionId | null;
-}) {
-  if (selection.kind !== "edge") return null;
-  const edge = context.entities.edgeById.get(selection.id);
-  const showReasoning =
-    isSpecStage(step) && edge !== undefined && edge.reasoning.text.trim().length > 0;
-  return (
-    <>
-      {step === "simulate" && <EntitySimulationChecks context={context} targetId={selection.id} />}
-      {showReasoning && (
-        <Section title="Relationship">
-          <Reasoning value={edge.reasoning} />
-        </Section>
-      )}
-    </>
-  );
 }
 
 /** A data comparison, the selected part's scope, or the model-wide state with no selection. */
@@ -134,10 +107,10 @@ function DetailsContent({
   if (!entity) return <Hint>This {selection.kind} is absent from this revision.</Hint>;
   if (hasGlyph) {
     return (
-      <FunctionDetails
+      <MechanismScope
         selection={selection}
         context={context}
-        step={tick?.record.attempt.action ?? null}
+        showSpecReasoning={isSpecStage(tick?.record.attempt.action ?? null)}
       />
     );
   }
